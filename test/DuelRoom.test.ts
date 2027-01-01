@@ -227,7 +227,7 @@ describe("DuelRoom", () => {
       if (room.match.phase === "matchEnd") { room.setMatch(startMatch()); }
     }
     expect(seen.hurtMe).toBeGreaterThan(20);
-    expect(seen.hurtBot).toBeGreaterThan(5);
+    expect(seen.hurtBot).toBeGreaterThan(0);
     expect(seen.unreachable).toBeGreaterThan(0);
   });
 

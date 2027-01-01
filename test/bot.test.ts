@@ -53,8 +53,8 @@ describe("finding a way", () => {
 
   // Regression: a player shooting from on top of a crate used to crash the bot.
   test.each([
-    ["a crate", { x: -8.6, y: 1.2, z: -5.6 }], ["a cover wall", { x: -14.5, y: 3, z: 0 }],
-    ["the crate on the ledge", { x: 3, y: 3.6, z: 11.6 }],
+    ["a crate", { x: -9, y: 1.2, z: -7 }], ["the spawn shield", { x: -14.6, y: 3, z: 0 }],
+    ["the crate on the balcony", { x: 5, y: 4.2, z: 14 }],
   ])("a shot heard from on top of %s brings the bot close to it", (_name, at) => {
     const body = makePlayer({ ...SPAWNS[1] });
     const brain = brainFor("normal");
@@ -82,13 +82,16 @@ describe("finding a way", () => {
     }
   });
 
-  test("a bot walks up to the ledge", () => {
+  test("a bot climbs to the balcony and crosses the bridge over the lane", () => {
     const body = makePlayer({ ...SPAWNS[0] });
     const brain = brainFor("easy");
-    brain.startRound(SPAWNS[0].yaw, { x: 0, y: 2.5, z: 13 });
-    let highest = 0;
-    for (let i = 0; i < 600; i++) { stepPlayer(body, brain.think(body, null), DT, ARENA); highest = Math.max(highest, body.y); }
-    expect(highest).toBeCloseTo(2.5, 1);
+    brain.startRound(SPAWNS[0].yaw, { x: 0, y: 3, z: 7.3 });
+    let onBridge = false;
+    for (let i = 0; i < 900; i++) {
+      stepPlayer(body, brain.think(body, null), DT, ARENA);
+      onBridge ||= body.grounded && Math.abs(body.y - 3) < 0.01 && Math.abs(body.x) < 1.2 && Math.abs(body.z - 7.3) < 2;
+    }
+    expect(onBridge).toBe(true);
   });
 });
 

@@ -13,8 +13,9 @@ import type { Skill } from "./skills.ts";
 /** Places worth checking when the opponent is out of sight. */
 export const PATROL: readonly Vec3[] = [
   { x: -17, y: 0, z: 5 }, { x: 17, y: 0, z: -5 }, { x: -17, y: 0, z: -6 }, { x: 17, y: 0, z: 6 },
-  { x: -2.3, y: 1.5, z: 0 }, { x: 2.3, y: 1.5, z: 0 }, { x: 0, y: 2.5, z: 13 }, { x: 0, y: 2.5, z: -13 },
-  { x: -6, y: 0, z: -4 }, { x: 6, y: 0, z: 4 }, { x: 11, y: 0, z: 12 }, { x: -11, y: 0, z: -12.5 },
+  { x: 0, y: 0, z: 0 }, { x: -2.5, y: 3, z: 1 }, { x: 2.5, y: 3, z: -1 }, { x: 0, y: 3, z: 13 }, { x: 0, y: 3, z: -13 },
+  { x: -7, y: 0, z: -2 }, { x: 7, y: 0, z: 2 }, { x: -3, y: 0, z: 9.8 }, { x: 3, y: 0, z: -9.8 },
+  { x: -19.5, y: 1.5, z: -13 }, { x: 19.5, y: 1.5, z: 13 }, { x: -5, y: 0, z: -9.5 }, { x: 5, y: 0, z: 9.5 },
 ];
 
 export interface Foe extends TargetPose { vx: number; vz: number; alive: boolean; }

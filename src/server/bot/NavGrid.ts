@@ -1,33 +1,40 @@
 import type { Box } from "../../shared/arena.ts";
-import { STEP_HEIGHT } from "../../shared/constants.ts";
+import { overlapsAny } from "../../shared/collision.ts";
+import { STAND_HEIGHT, STEP_HEIGHT } from "../../shared/constants.ts";
 import type { Vec3 } from "../../shared/vec.ts";
 
 const CELL = 0.5;
 /** Slightly wider than a player, so that paths do not scrape along walls. */
 const CLEARANCE = 0.5;
-const MAX_DROP = 3;
+/** A surface holds a player only when this much of them is over it. */
+const SUPPORT = 0.25;
+/** Player width used when testing whether a straight line is free. */
+const SWEEP = 0.38;
+const MAX_DROP = 3.2;
 const SNAP_CELLS = 4;
 const NEIGHBOURS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
 
+interface Spot extends Vec3 { cell: number; }
+
 /**
- * Walkable map for the bot: the height of the ground in each cell.
- * This works because every box in the arena is solid all the way down.
+ * Walkable map for the bot. Each grid cell lists every surface someone could stand on there,
+ * so a bridge and the ground below it are two separate spots.
  */
 export class NavGrid {
   private readonly cols: number;
   private readonly rows: number;
-  private readonly heights: Float64Array;
+  private readonly spots: Spot[] = [];
+  /** Spot indices per cell. */
+  private readonly cells: number[][];
+  /** Height of every surface per cell, including ones without room to stand. */
+  private readonly surfaces: number[][] = [];
+  private readonly links: number[][];
 
-  constructor(boxes: readonly Box[], private readonly halfX: number, private readonly halfZ: number) {
+  constructor(private readonly boxes: readonly Box[], private readonly halfX: number, private readonly halfZ: number) {
     this.cols = Math.round((halfX * 2) / CELL);
     this.rows = Math.round((halfZ * 2) / CELL);
-    this.heights = new Float64Array(this.cols * this.rows);
-    for (let i = 0; i < this.heights.length; i++) {
-      const { x, z } = this.centre(i);
-      const under = boxes.filter((b) => x + CLEARANCE > b.min.x && x - CLEARANCE < b.max.x
-        && z + CLEARANCE > b.min.z && z - CLEARANCE < b.max.z);
-      this.heights[i] = Math.max(...under.map((b) => b.max.y));
-    }
+    this.cells = Array.from({ length: this.cols * this.rows }, (_, cell) => this.standingSpots(cell));
+    this.links = this.spots.map((spot) => this.neighboursOf(spot));
   }
 
   /**
@@ -38,27 +45,20 @@ export class NavGrid {
     const start = this.nearest(from);
     if (start === -1) { return null; }
     const goal = this.nearest(to);
-    const cameFrom = new Int32Array(this.heights.length).fill(-1);
+    const cameFrom = new Int32Array(this.spots.length).fill(-1);
     cameFrom[start] = start;
     const queue = [start];
     for (let head = 0; head < queue.length && (goal === -1 || cameFrom[goal] === -1); head++) {
-      const cell = queue[head]!;
-      for (const [dx, dz] of NEIGHBOURS) {
-        const next = this.step(cell, dx, dz);
-        if (next === -1 || cameFrom[next] !== -1) { continue; }
-        cameFrom[next] = cell;
+      for (const next of this.links[queue[head]!]!) {
+        if (cameFrom[next] !== -1) { continue; }
+        cameFrom[next] = queue[head]!;
         queue.push(next);
       }
     }
     const end = goal !== -1 && cameFrom[goal] !== -1 ? goal : this.closestTo(to, queue);
-    const path = [this.centre(end)];
-    for (let cell = end; cell !== start; cell = cameFrom[cell]!) { path.push(this.centre(cameFrom[cell]!)); }
+    const path = [this.pointOf(end)];
+    for (let spot = end; spot !== start; spot = cameFrom[spot]!) { path.push(this.pointOf(cameFrom[spot]!)); }
     return path.reverse();
-  }
-
-  private closestTo(p: Vec3, cells: readonly number[]): number {
-    const gap = (cell: number): number => { const c = this.centre(cell); return Math.hypot(c.x - p.x, c.z - p.z); };
-    return cells.reduce((best, cell) => (gap(cell) < gap(best) ? cell : best));
   }
 
   /** The furthest point on the path that can be walked to in a straight line. */
@@ -69,48 +69,85 @@ export class NavGrid {
     return path[Math.min(1, path.length - 1)] ?? null;
   }
 
+  private standingSpots(cell: number): number[] {
+    const x = ((cell % this.cols) + 0.5) * CELL - this.halfX;
+    const z = (Math.floor(cell / this.cols) + 0.5) * CELL - this.halfZ;
+    const under = this.boxes.filter((b) => x + SUPPORT > b.min.x && x - SUPPORT < b.max.x
+      && z + SUPPORT > b.min.z && z - SUPPORT < b.max.z);
+    this.surfaces[cell] = [...new Set(under.map((b) => b.max.y))];
+    const heights = this.surfaces[cell].filter((y) => this.isFree({ x, y, z }, CLEARANCE));
+    return heights.map((y) => this.spots.push({ x, y, z, cell }) - 1);
+  }
+
+  /** Room for a standing player. Anything low enough to step onto does not count as an obstacle. */
+  private isFree(p: Vec3, half: number): boolean {
+    return !overlapsAny({ x: p.x, y: p.y + STEP_HEIGHT, z: p.z }, half, STAND_HEIGHT - STEP_HEIGHT, this.boxes);
+  }
+
+  /** Spots one cell away that can be stepped up to or dropped onto. Diagonals may not cut corners. */
+  private neighboursOf(spot: Spot): number[] {
+    const col = spot.cell % this.cols;
+    const row = Math.floor(spot.cell / this.cols);
+    const reach = (dx: number, dz: number): number => {
+      const inside = col + dx >= 0 && col + dx < this.cols && row + dz >= 0 && row + dz < this.rows;
+      return inside ? this.surfaceFrom(spot.y, (row + dz) * this.cols + col + dx) : -1;
+    };
+    return NEIGHBOURS
+      .filter(([dx, dz]) => dx === 0 || dz === 0 || (reach(dx, 0) !== -1 && reach(0, dz) !== -1))
+      .map(([dx, dz]) => reach(dx, dz))
+      .filter((next) => next !== -1);
+  }
+
+  /** The spot someone at height `y` ends up on when entering a cell, or -1 if they cannot. */
+  private surfaceFrom(y: number, cell: number): number {
+    // Only the highest surface within reach counts. Nobody falls through a floor to the one below.
+    const top = Math.max(...(this.surfaces[cell] ?? []).filter((h) => h <= y + STEP_HEIGHT));
+    if (top < y - MAX_DROP) { return -1; }
+    return this.cells[cell]?.find((i) => this.spots[i]!.y === top) ?? -1;
+  }
+
+  private closestTo(p: Vec3, candidates: readonly number[]): number {
+    const gap = (i: number): number => {
+      const s = this.spots[i]!;
+      return Math.hypot(s.x - p.x, s.z - p.z) + Math.abs(s.y - p.y) * 0.5;
+    };
+    return candidates.reduce((best, i) => (gap(i) < gap(best) ? i : best));
+  }
+
   private straight(from: Vec3, to: Vec3): boolean {
     const samples = Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) / (CELL / 2));
-    let cell = this.nearest(from);
-    for (let i = 1; i <= samples; i++) {
+    let spot = this.nearest(from);
+    for (let i = 1; i <= samples && spot !== -1; i++) {
       const t = i / samples;
-      const next = this.cellAt(from.x + (to.x - from.x) * t, from.z + (to.z - from.z) * t);
-      if (next === -1 || cell === -1 || !this.passable(cell, next)) { return false; }
-      cell = next;
+      const x = from.x + (to.x - from.x) * t;
+      const z = from.z + (to.z - from.z) * t;
+      spot = this.surfaceFrom(this.spots[spot]!.y, this.cellAt(x, z));
+      if (spot !== -1 && !this.isFree({ x, y: this.spots[spot]!.y, z }, SWEEP)) { return false; }
     }
-    return true;
+    // The line must also end on the right level, not below a bridge.
+    return spot !== -1 && Math.abs(this.spots[spot]!.y - to.y) <= STEP_HEIGHT;
   }
 
-  private passable(a: number, b: number): boolean {
-    const rise = this.heights[b]! - this.heights[a]!;
-    return rise <= STEP_HEIGHT && rise >= -MAX_DROP;
-  }
-
-  /** The neighbouring cell, or -1 when it cannot be entered. Diagonals may not cut corners. */
-  private step(cell: number, dx: number, dz: number): number {
-    const col = (cell % this.cols) + dx;
-    const row = Math.floor(cell / this.cols) + dz;
-    if (col < 0 || row < 0 || col >= this.cols || row >= this.rows) { return -1; }
-    const next = row * this.cols + col;
-    if (!this.passable(cell, next)) { return -1; }
-    if (dx !== 0 && dz !== 0 && (!this.passable(cell, cell + dx) || !this.passable(cell, cell + dz * this.cols))) { return -1; }
-    return next;
-  }
-
-  /** Closest cell to a position that someone standing there could be walking on. */
+  /** Closest spot to a position, preferring one with nothing in between, such as a low wall. */
   private nearest(p: Vec3): number {
-    let best = -1;
-    let bestDistance = Infinity;
+    const near: { spot: number; distance: number }[] = [];
     for (let dz = -SNAP_CELLS; dz <= SNAP_CELLS; dz++) {
       for (let dx = -SNAP_CELLS; dx <= SNAP_CELLS; dx++) {
-        const cell = this.cellAt(p.x + dx * CELL, p.z + dz * CELL);
-        if (cell === -1 || this.heights[cell]! > p.y + STEP_HEIGHT) { continue; }
-        const c = this.centre(cell);
-        const d = Math.hypot(c.x - p.x, c.z - p.z) + Math.abs(c.y - p.y);
-        if (d < bestDistance) { best = cell; bestDistance = d; }
+        for (const i of this.cells[this.cellAt(p.x + dx * CELL, p.z + dz * CELL)] ?? []) {
+          const s = this.spots[i]!;
+          if (s.y > p.y + STEP_HEIGHT) { continue; }
+          near.push({ spot: i, distance: Math.hypot(s.x - p.x, s.z - p.z) + Math.abs(s.y - p.y) });
+        }
       }
     }
-    return best;
+    near.sort((a, b) => a.distance - b.distance);
+    return (near.find(({ spot }) => this.isOpenTo(p, this.spots[spot]!)) ?? near[0])?.spot ?? -1;
+  }
+
+  private isOpenTo(p: Vec3, s: Vec3): boolean {
+    const y = Math.max(p.y, s.y);
+    return [0.25, 0.5, 0.75].every((t) =>
+      this.isFree({ x: p.x + (s.x - p.x) * t, y, z: p.z + (s.z - p.z) * t }, SUPPORT));
   }
 
   private cellAt(x: number, z: number): number {
@@ -119,11 +156,8 @@ export class NavGrid {
     return col < 0 || row < 0 || col >= this.cols || row >= this.rows ? -1 : row * this.cols + col;
   }
 
-  private centre(cell: number): Vec3 {
-    return {
-      x: ((cell % this.cols) + 0.5) * CELL - this.halfX,
-      y: this.heights[cell] ?? 0,
-      z: (Math.floor(cell / this.cols) + 0.5) * CELL - this.halfZ,
-    };
+  private pointOf(spot: number): Vec3 {
+    const { x, y, z } = this.spots[spot]!;
+    return { x, y, z };
   }
 }

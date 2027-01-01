@@ -1,21 +1,24 @@
 import type { Vec3 } from "./vec.ts";
 
-export type BoxKind = "floor" | "wall" | "cover" | "crate" | "platform" | "pillar";
+/** What a box stands for. The rules treat every box alike; the client uses this to decide how it looks. */
+export type BoxKind =
+  | "floor" | "wall" | "shield" | "container" | "crate" | "barrier" | "machine"
+  | "pier" | "deck" | "stair" | "bridge" | "balcony" | "parapet";
 export interface Box { min: Vec3; max: Vec3; kind: BoxKind; }
 export interface Spawn extends Vec3 { yaw: number; }
 
 export const ARENA_HALF_X = 22;
 export const ARENA_HALF_Z = 15;
-const WALL_HEIGHT = 6;
+export const WALL_HEIGHT = 6;
+/** Walking height of the upper level: the centre deck, the bridges, and the balconies. */
+export const UPPER_LEVEL = 3;
+const SLAB = 0.4;
+const STEP_RISE = 0.5;
+const STEP_RUN = 0.8;
 
-/** Box from its floor-plan centre, size, and base height. */
-function box(kind: BoxKind, cx: number, cz: number, sx: number, sz: number, height: number, base = 0): Box {
-  return {
-    kind,
-    min: { x: cx - sx / 2, y: base, z: cz - sz / 2 },
-    max: { x: cx + sx / 2, y: base + height, z: cz + sz / 2 },
-  };
-}
+/** Box from its floor-plan edges, base height, and height. */
+const box = (kind: BoxKind, x0: number, x1: number, z0: number, z1: number, height: number, base = 0): Box =>
+  ({ kind, min: { x: x0, y: base, z: z0 }, max: { x: x1, y: base + height, z: z1 } });
 
 /** Same box seen from the other side, so both players get an identical map. */
 const rotated = (b: Box): Box => ({
@@ -24,40 +27,64 @@ const rotated = (b: Box): Box => ({
   max: { x: -b.min.x, y: b.max.y, z: -b.min.z },
 });
 
-const stairs = (cx: number, cz: number, dx: number, width: number, steps: number): Box[] =>
-  Array.from({ length: steps }, (_, i) =>
-    box("platform", cx + dx * i, cz, Math.abs(dx), width, 0.5 * (i + 1)));
+/** Solid steps climbing from `x` in direction `dir` along the X axis. */
+const stairs = (x: number, dir: 1 | -1, z0: number, z1: number, steps: number): Box[] =>
+  Array.from({ length: steps }, (_, i) => {
+    const a = x + dir * STEP_RUN * i;
+    const b = a + dir * STEP_RUN;
+    return box("stair", Math.min(a, b), Math.max(a, b), z0, z1, STEP_RISE * (i + 1));
+  });
 
 const shell: Box[] = [
-  box("floor", 0, 0, ARENA_HALF_X * 2 + 2, ARENA_HALF_Z * 2 + 2, 1, -1),
-  box("wall", 0, ARENA_HALF_Z + 0.5, ARENA_HALF_X * 2 + 2, 1, WALL_HEIGHT),
-  box("wall", 0, -ARENA_HALF_Z - 0.5, ARENA_HALF_X * 2 + 2, 1, WALL_HEIGHT),
-  box("wall", ARENA_HALF_X + 0.5, 0, 1, ARENA_HALF_Z * 2, WALL_HEIGHT),
-  box("wall", -ARENA_HALF_X - 0.5, 0, 1, ARENA_HALF_Z * 2, WALL_HEIGHT),
+  box("floor", -ARENA_HALF_X - 1, ARENA_HALF_X + 1, -ARENA_HALF_Z - 1, ARENA_HALF_Z + 1, 1, -1),
+  box("wall", -ARENA_HALF_X - 1, ARENA_HALF_X + 1, ARENA_HALF_Z, ARENA_HALF_Z + 1, WALL_HEIGHT),
+  box("wall", -ARENA_HALF_X - 1, ARENA_HALF_X + 1, -ARENA_HALF_Z - 1, -ARENA_HALF_Z, WALL_HEIGHT),
+  box("wall", ARENA_HALF_X, ARENA_HALF_X + 1, -ARENA_HALF_Z, ARENA_HALF_Z, WALL_HEIGHT),
+  box("wall", -ARENA_HALF_X - 1, -ARENA_HALF_X, -ARENA_HALF_Z, ARENA_HALF_Z, WALL_HEIGHT),
 ];
 
 const centre: Box[] = [
-  box("platform", 0, 0, 7, 6, 1.5),
-  box("pillar", 0, 0, 1.4, 3.2, 3, 1.5),
+  // One roof over the crossing of two tunnels.
+  box("deck", -4, 4, -3.5, 3.5, SLAB, UPPER_LEVEL - SLAB),
+  box("machine", -0.9, 0.9, -0.9, 0.9, 1.3, UPPER_LEVEL),
 ];
 
-/** Everything on one half of the map. The other half is the same, rotated 180 degrees. */
+/**
+ * Everything on one half of the map. The other half is the same, rotated 180 degrees.
+ * Three ground lanes run between the spawns. The upper level loops over all of them.
+ */
 const half: Box[] = [
-  // Blocks the spawn-to-spawn sightline.
-  box("cover", -14.5, 0, 1, 7, 3),
-  // Steps up to the centre platform.
-  ...stairs(-4.55, 0, 0.7, 3, 2),
-  // Raised ledge along one side, reached by stairs from the home end.
-  box("platform", 1, 13, 12, 4, 2.5),
-  ...stairs(-8.15, 13, 0.9, 4, 4),
-  box("crate", 3, 11.6, 1.6, 1, 1.1, 2.5),
-  // Cover in the lanes.
-  box("crate", -9.5, 6.2, 1.8, 1.8, 1.2),
-  box("crate", -9.5, 7.9, 1.6, 1.6, 2.2),
-  box("crate", -8.6, -5.6, 1.8, 1.8, 1.2),
-  box("cover", -3.8, 7, 4.4, 0.8, 2.4),
-  box("crate", -17.2, -10.5, 2, 2, 1.6),
-  box("cover", -12.5, -9.6, 0.8, 4, 2.4),
+  // Legs of the centre building. The gaps between them form the crossing.
+  box("pier", -4, -1.2, 1.6, 3.5, UPPER_LEVEL - SLAB),
+  box("pier", -4, -1.2, -3.5, -1.6, UPPER_LEVEL - SLAB),
+  ...stairs(-8, 1, 1.7, 3.5, 5),
+  box("parapet", -4, -3.7, -3.5, -0.6, 1, UPPER_LEVEL),
+
+  // Balcony along one side, its stairs at the home end, and the bridge to the centre.
+  box("balcony", -7, 9, 11, 15, UPPER_LEVEL),
+  ...stairs(-11, 1, 12.6, 15, 5),
+  box("bridge", -1.2, 1.2, 3.5, 11, SLAB, UPPER_LEVEL - SLAB),
+  box("pier", -0.6, 0.6, 6.7, 7.9, UPPER_LEVEL - SLAB),
+  box("parapet", -6.4, -2.4, 11, 11.3, 1, UPPER_LEVEL),
+  box("parapet", 3, 7.4, 11, 11.3, 1, UPPER_LEVEL),
+  box("crate", 4.4, 5.8, 13.4, 14.8, 1.2, UPPER_LEVEL),
+
+  // Spawn: a shield against shots down the middle.
+  box("shield", -15, -14.2, -3, 3, 3),
+
+  // Balcony-side lane.
+  box("container", -13, -7.6, 6, 8.4, 2.6),
+  box("crate", -14.8, -13.2, 7.4, 9, 1.2),
+  box("barrier", -4.6, -3.9, 5.2, 8.2, 1.1),
+
+  // Open-side lane, with a low lookout in the corner.
+  box("crate", -9.9, -8.1, -7.9, -6.1, 1.2),
+  box("crate", -9.9, -8.1, -9.6, -7.9, 2.2),
+  box("barrier", -6.6, -5.9, -6, -3.8, 1.1),
+  box("machine", -13.8, -11.4, -10.4, -8.8, 1.8),
+  box("deck", -22, -17, -15, -11.4, 1.5),
+  ...stairs(-15.4, -1, -14.6, -12, 2),
+  box("parapet", -19.8, -17, -11.7, -11.4, 1, 1.5),
 ];
 
 export const ARENA: readonly Box[] = [...shell, ...centre, ...half, ...half.map(rotated)];
