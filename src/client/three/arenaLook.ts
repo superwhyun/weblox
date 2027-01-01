@@ -10,6 +10,8 @@ const THICK: InkOptions = { outline: 2.6, crease: 1.7 };
 const THIN: InkOptions = { outline: 1.7, crease: 1.1 };
 /** How far decoration may stick out of a wall at head height without players visibly clipping into it. */
 const RELIEF = 0.06;
+/** How far an edge strip stays below the surface it runs along. */
+const TRIM_DROP = 0.03;
 
 function createMaterials() {
   const panel = panelTexture();
@@ -40,6 +42,9 @@ const centre = (b: Box) => ({ x: (b.min.x + b.max.x) / 2, y: (b.min.y + b.max.y)
 const band = (b: Box, y0: number, y1: number, out: number): THREE.BufferGeometry =>
   worldBox({ x: b.min.x - out, y: y0, z: b.min.z - out }, { x: b.max.x + out, y: y1, z: b.max.z + out }, 1);
 
+/** The box without its top few centimetres, for pieces whose cap forms the top. Two tops at one height would flicker. */
+const belowCap = (b: Box): THREE.BufferGeometry => worldBox(b.min, { ...b.max, y: b.max.y - 0.05 });
+
 const PAINTERS: Record<BoxKind, Painter> = {
   floor: ({ batch, m }, b) => { batch.add(worldBox(b.min, b.max), m.floor); },
 
@@ -51,7 +56,7 @@ const PAINTERS: Record<BoxKind, Painter> = {
   shield: ({ batch, m }, b, team) => {
     const s = size(b);
     const c = centre(b);
-    batch.add(worldBox(b.min, b.max), m.wall, THICK);
+    batch.add(belowCap(b), m.wall, THICK);
     batch.add(band(b, b.max.y - 0.16, b.max.y, 0.05), m.dark, THIN);
     batch.add(band(b, 0, 0.3, 0.05), m.dark, THIN);
     // Chevrons on both faces point out the way to the balcony stairs.
@@ -126,7 +131,7 @@ const PAINTERS: Record<BoxKind, Painter> = {
     // Road-barrier profile: wide foot, narrow top.
     const profile = extrude([[-w, 0], [w, 0], [w, 0.22], [w * 0.55, 0.5], [w * 0.45, s.y], [-w * 0.45, s.y], [-w * 0.55, 0.5], [-w, 0.22]], s.z, 0.03);
     batch.add(profile.translate(c.x, b.min.y, c.z), m.plain, THICK);
-    batch.add(block(c.x, b.min.y + s.y * 0.76, c.z, w * 1.02, 0.3, s.z + 0.02, 0.8), m.hazard, THIN);
+    batch.add(block(c.x, b.min.y + s.y * 0.76, c.z, w * 1.02, 0.3, s.z + 0.06, 0.8), m.hazard, THIN);
   },
 
   machine: ({ batch, m }, b) => {
@@ -158,7 +163,7 @@ const PAINTERS: Record<BoxKind, Painter> = {
 
   deck: ({ batch, m }, b) => {
     batch.add(worldBox(b.min, b.max), m.deck, THICK);
-    batch.add(band(b, b.max.y - 0.16, b.max.y - 0.005, 0.05), m.yellow, THIN);
+    batch.add(band(b, b.max.y - 0.18, b.max.y - TRIM_DROP, 0.05), m.yellow, THIN);
   },
 
   stair: ({ batch, m }, b) => {
@@ -168,7 +173,7 @@ const PAINTERS: Record<BoxKind, Painter> = {
     // The edge people step onto is the one facing away from the next step up.
     const climbsEast = ARENA.some((o) => Math.abs(o.min.x - b.max.x) < 0.01 && o.min.z < c.z && o.max.z > c.z && o.max.y > b.max.y);
     const nose = climbsEast ? b.min.x : b.max.x;
-    batch.add(block(nose, b.max.y - 0.05, c.z, 0.12, 0.11, s.z + 0.03), m.yellow, THIN);
+    batch.add(block(nose, b.max.y - 0.04, c.z, 0.12, 0.11, s.z + 0.03), m.yellow, THIN);
   },
 
   bridge: ({ batch, m }, b) => {
@@ -176,7 +181,7 @@ const PAINTERS: Record<BoxKind, Painter> = {
     const c = centre(b);
     batch.add(worldBox(b.min, b.max), m.deck, THICK);
     for (const k of [-1, 1]) {
-      batch.add(block(c.x + k * s.x / 2, c.y, c.z, 0.08, s.y, s.z, 1), m.hazard, THIN);
+      batch.add(block(c.x + k * s.x / 2, c.y, c.z, 0.08, s.y - TRIM_DROP * 4, s.z, 1), m.hazard, THIN);
       batch.add(block(c.x + k * s.x * 0.3, b.min.y - 0.12, c.z, 0.16, 0.24, s.z), m.dark, THIN);
     }
   },
@@ -184,7 +189,7 @@ const PAINTERS: Record<BoxKind, Painter> = {
   balcony: paintBalcony,
 
   parapet: ({ batch, m }, b) => {
-    batch.add(worldBox(b.min, b.max), m.plain, THICK);
+    batch.add(belowCap(b), m.plain, THICK);
     batch.add(band(b, b.max.y - 0.14, b.max.y, 0.05), m.dark, THIN);
   },
 };
@@ -212,7 +217,7 @@ function paintBalcony({ batch, m }: Brush, b: Box, team: 0 | 1): void {
   const on = (x: number, y: number, w: number, h: number, out: number) => block(at(x), y, face + dir * out / 2, w, h, out);
 
   batch.add(worldBox(b.min, b.max), m.wall, THICK);
-  batch.add(band(b, b.max.y - 0.2, b.max.y - 0.005, 0.06), m.yellow, THIN);
+  batch.add(band(b, b.max.y - 0.22, b.max.y - TRIM_DROP, 0.06), m.yellow, THIN);
   for (const x of [3, 12.6]) {
     batch.add(on(x, 1.1, 3.2, 2.2, RELIEF), m.dark, THIN);
     for (let y = 0.2; y < 2; y += 0.24) { batch.add(on(x, y, 2.9, 0.17, RELIEF + 0.03), m.plain, { crease: 1 }); }
@@ -241,7 +246,7 @@ function paintWalls({ batch, m }: Brush): void {
     add(block(west, 2.1, 0, RELIEF * 2, 4.2, 8), m.team[team]);
     add(block(west + 0.05, 1.9, 0, RELIEF * 2, 3.8, 7.2), m.dark);
     for (let y = 0.3; y < 3.7; y += 0.42) { add(block(west + 0.07, y, 0, RELIEF * 2, 0.32, 6.9), m.plain, { crease: 1.2 }); }
-    add(block(west + 0.1, 0.1, 0, RELIEF * 2, 0.2, 6.9, 1), m.hazard);
+    add(block(west + 0.1, 0.1, 0, RELIEF * 2, 0.2, 6.8, 1), m.hazard);
     for (const z of [-10.5, 9.5]) {
       add(block(west + 0.05, 3.9, z, 0.1, 1.6, 3.2), m.dark);
       for (const k of [-0.78, 0.78]) { add(block(west + 0.08, 3.9, z + k, 0.1, 1.3, 1.35), m.team[0], { crease: 1.2 }); }
@@ -306,7 +311,7 @@ function paintFloor({ batch, m }: Brush): void {
     // Drain covers.
     for (const [x, z] of [[-16.5, 9.8], [-10.6, 2.9], [-7.3, -10.6]] as const) {
       line(x, z, 1.1, 0.7, m.dark);
-      for (let i = -2; i <= 2; i++) { batch.add(block(x + i * 0.2, 0.01, z, 0.08, 0.016, 0.56), m.plain, { matrix, shadow: false }); }
+      for (let i = -2; i <= 2; i++) { batch.add(block(x + i * 0.2, 0.02, z, 0.08, 0.016, 0.56), m.plain, { matrix, shadow: false }); }
     }
   }
 }
