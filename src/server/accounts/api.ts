@@ -9,7 +9,7 @@ const TOP_COUNT = 10;
 export function accountApi(store: AccountStore): Router {
   const router = express.Router();
 
-  /** Called before every game. Updates the member's nickname. Guests just play under the name they typed. */
+  /** Changes the nickname of a member. Guests have none to change. */
   router.post(ACCOUNT_PATH, express.json({ limit: "1kb" }), (req, res) => {
     const me = store.findByToken(tokenOf(req));
     const name = cleanName(req.body?.name);

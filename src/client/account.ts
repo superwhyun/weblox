@@ -2,7 +2,8 @@ import {
   ACCOUNT_PATH, RANKING_PATH, type AccountResponse, type AccountSummary, type RankingResponse, type SignInResponse,
 } from "../shared/accounts.ts";
 import {
-  LOGIN_PATH, LOGOUT_PATH, ME_PATH, PASSWORD_PATH, SIGN_UP_PATH, WALLET_CHALLENGE_PATH, WALLET_LOGIN_PATH, type ChallengeResponse, type MeResponse,
+  BALANCE_PATH, LOGIN_PATH, LOGOUT_PATH, ME_PATH, PASSWORD_PATH, SIGN_UP_PATH, WALLET_CHALLENGE_PATH, WALLET_LOGIN_PATH,
+  type BalanceResponse, type ChallengeResponse, type MeResponse,
 } from "../shared/login.ts";
 import { connect, sign, type Provider } from "./login/providers.ts";
 
@@ -35,16 +36,19 @@ const post = (body: object): RequestInit => ({
   method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
 });
 
-/** Called before every game. A guest gets no token, and the match is not recorded. */
-export async function identify(name: string): Promise<Identity> {
+/** Members play under the name of their account. What a guest typed is only used without a valid key. */
+export function identity(guestName: string): Identity {
   const token = localStorage.getItem(TOKEN_KEY);
-  if (!token) { return { name }; }
-  const { account } = await request<AccountResponse>(ACCOUNT_PATH, post({ name }));
-  return account ? { name: account.name, token } : { name };
+  return token ? { name: guestName, token } : { name: guestName };
 }
+/** Whether someone was signed in when this browser was last used. The server may see it differently. */
+export const hasKey = (): boolean => localStorage.getItem(TOKEN_KEY) !== null;
+
+export const rename = async (name: string): Promise<AccountResponse> => request<AccountResponse>(ACCOUNT_PATH, post({ name }));
 
 export const fetchRanking = (): Promise<RankingResponse> => request<RankingResponse>(RANKING_PATH);
 export const fetchMe = (): Promise<MeResponse> => request<MeResponse>(ME_PATH);
+export const fetchBalance = async (): Promise<string> => (await request<BalanceResponse>(BALANCE_PATH)).amount;
 
 function keep({ token, account }: SignInResponse): AccountSummary {
   localStorage.setItem(TOKEN_KEY, token);

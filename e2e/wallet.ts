@@ -25,12 +25,23 @@ const check = (name: string, ok: boolean, detail: unknown = ""): void => {
 };
 
 const asked: { recipient: string; amount: string }[] = [];
+let chainDown = true;
 const fake = createHttp((req, res) => {
   let body = "";
   req.on("data", (part) => { body += part; });
   req.on("end", () => {
-    if (req.method === "POST") { asked.push(JSON.parse(body)); }
     res.setHeader("Content-Type", "application/json");
+    const base = `http://${req.headers.host}`;
+    if (req.url === "/v1/assets") {
+      res.end(JSON.stringify({ assets: [{ assetId: "common-game-credit", decimals: 6, activeDeploymentId: "d", deployments: [{ id: "d", rpcUrl: `${base}/rpc`, token: `0x${"cd".repeat(20)}` }] }] }));
+      return;
+    }
+    if (req.url === "/rpc") {
+      if (chainDown) { res.statusCode = 400; res.end("{}"); return; }
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: JSON.parse(body).id, result: `0x${(1_234_500_000).toString(16).padStart(64, "0")}` }));
+      return;
+    }
+    if (req.method === "POST") { asked.push(JSON.parse(body)); }
     res.end(JSON.stringify(req.method === "POST" ? { rewardId: "r1", operationId: "o1", status: "QUEUED" } : { operationId: "o1", status: "FINALIZED", error: null }));
   });
 });
@@ -75,7 +86,7 @@ const waitText = (page: Page, selector: string, want: string, timeout = 10_000) 
   page.waitForFunction(([s, w]) => document.querySelector(s!)?.textContent?.includes(w!), [selector, want], { timeout });
 async function enter(page: Page, url: string, name: string): Promise<void> {
   if (page.url() !== url) { await page.goto(url); }
-  await page.fill("#name", name);
+  if (await page.isVisible("#name")) { await page.fill("#name", name); }
   await page.click("#join");
   await page.waitForSelector("#resume", { state: "visible" });
 }
@@ -126,6 +137,7 @@ try {
   await waitText(a, ".rank-me", "철수");
   const tag = (await text(a, ".rank-me"))!.match(/#\w{4}/)![0];
   check("signing up makes a member", true, tag);
+  check("a member is not asked for a name", await a.isHidden("#name"));
   await beatBot("월렛을 연결하면");
   check("without a wallet there is no reward", true);
   await goHome();
@@ -142,6 +154,12 @@ try {
   refuse = false;
   await a.click(WALLET_BUTTON);
   await a.waitForSelector(".account-wallet");
+  if (!isReal) {
+    await waitText(a, ".account-balance", "확인할 수 없다");
+    check("a balance that cannot be read is not shown as zero", !/\d/.test((await text(a, ".account-balance"))!), await text(a, ".account-balance"));
+    await a.screenshot({ path: `${SHOTS}wallet-8-no-balance.png` });
+    chainDown = false;
+  }
   check("the wallet joined the account, and the earlier win is not paid", (await text(a, ".reward-list")) === "");
 
   await beatBot("보상 1 CGC를 보내는 중");
@@ -177,6 +195,9 @@ try {
   } else { console.log(`wallet ${account.address}`); }
   await a.goto(BASE);
   await a.waitForSelector(".account-wallet");
+  await waitText(a, ".account-balance", "CGC");
+  check("the balance of the wallet is shown", isReal || (await text(a, ".account-balance")) === "보유 1,234.5 CGC", await text(a, ".account-balance"));
+  check("the name field stays hidden after a reload", await a.isHidden("#name"));
   await a.screenshot({ path: `${SHOTS}wallet-4-paid.png` });
   for (const width of [320, 768, 1920]) {
     await a.setViewportSize({ width, height: 900 });
@@ -194,7 +215,7 @@ try {
   await elsewhere.click(WALLET_BUTTON);
   await waitText(elsewhere, ".rank-me", tag);
   check("in another browser the wallet alone opens the account with its points", (await text(elsewhere, ".rank-me"))!.includes("1016점 · 1위 · 1승 0패"), await text(elsewhere, ".rank-me"));
-  check("and its name", (await elsewhere.inputValue("#name")) === "철수");
+  check("and its name", (await text(elsewhere, ".account-who"))!.startsWith("철수"));
 
   await b.goto(BASE);
   await b.click('.account button:has-text("로그아웃")');
@@ -206,10 +227,17 @@ try {
   await b.click('.account button[type="submit"]');
   await waitText(b, ".rank-me", tag);
   check("the ID and the password open it too", true);
+  await waitText(b, ".account-balance", "1,234.5 CGC");
+  check("the balance shows without a wallet in the browser", true);
   await b.screenshot({ path: `${SHOTS}wallet-7-password.png` });
+  await b.click('summary:has-text("이름 바꾸기")');
+  await b.fill("#account-name", "새이름");
+  await b.click('details[open] button[type="submit"]');
+  await waitText(b, ".rank-me", "새이름");
+  check("a member can change the name", true);
   await b.click('.account button:has-text("로그아웃")');
   await waitText(b, ".rank-me", "게스트");
-  check("signing out makes a guest again", true);
+  check("signing out makes a guest again", await b.isVisible("#name"));
 } catch (error) {
   check(`stopped: ${error}`, false);
 } finally {

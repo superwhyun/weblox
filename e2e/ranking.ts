@@ -26,7 +26,7 @@ async function open(): Promise<Page> {
 }
 async function join(page: Page, url: string, name: string): Promise<void> {
   await page.goto(url);
-  await page.fill("#name", name);
+  if (await page.isVisible("#name")) { await page.fill("#name", name); }
   await page.click("#join");
   await page.waitForSelector("#resume", { state: "visible" });
 }
@@ -50,7 +50,7 @@ try {
   await signUp(a, BASE, "chulsoo", "철수");
   await join(a, BASE, "철수");
   const link = await a.inputValue("#link");
-  await signUp(b, BASE, "younghee", "영희");
+  await signUp(b, BASE, "younghee", "<b>영희</b>");
   await join(b, link, "<b>영희</b>");
   await waitPhase(a, "live");
   await leave(b);

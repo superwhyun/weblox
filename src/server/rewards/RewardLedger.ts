@@ -93,6 +93,14 @@ export class RewardLedger {
     this.db.prepare("UPDATE rewards SET status = ?, error = ? WHERE ref = ? AND status IN ('pending', 'accepted')").run(status, error, ref);
   }
 
+  /** Coins on their way to an account. */
+  openMicros(accountId: number): number {
+    const { micros } = this.db.prepare(`
+      SELECT COALESCE(SUM(micros), 0) AS micros FROM rewards WHERE account_id = ? AND status IN ('pending', 'accepted')`)
+      .get(accountId) as { micros: number };
+    return micros;
+  }
+
   recent(accountId: number): RewardRow[] {
     return (this.db.prepare(`
       SELECT micros, status, created_at AS at FROM rewards WHERE account_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?`)
