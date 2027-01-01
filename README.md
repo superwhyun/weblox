@@ -2,6 +2,13 @@
 
 브라우저에서 실행하는 1대1 1인칭 슈팅 게임. 서버는 Colyseus 0.18, 화면은 Three.js를 사용한다.
 
+## 맵
+
+두 진영이 180도 회전 대칭인 2층 맵이다.
+
+- **1층:** 가운데 건물을 통과하는 교차 통로와 양옆 길까지 세 갈래로 이어진다.
+- **2층:** 가운데 옥상, 다리 두 개, 양쪽 발코니가 이어진다. 가운데 계단과 진영 쪽 계단으로 올라간다.
+
 ## 실행
 
 ```bash
@@ -35,7 +42,10 @@ npm start
 - `src/server`: Colyseus 방. 입력을 검증하고 명중과 승패를 판정한다.
 - `src/server/bot`: AI 상대. 사람과 같은 입력만 만들어 내므로 이동, 탄약, 재장전 규칙이 똑같이 적용된다.
 - `src/client`: 조작, 소리, 화면 정보. 자기 이동만 미리 계산하고 판정은 서버에 맡긴다.
-- `src/client/three`: Three.js를 쓰는 유일한 폴더. `src/client/view.ts`의 `GameView`를 구현한다.
+- `src/client/three`: Three.js를 쓰는 유일한 폴더. `src/client/view.ts`의 `GameView`를 구현한다. 모델과 그림은 모두 코드로 만든다.
+  - `toon.ts`, `InkBatch.ts`: 네 단계 음영과 잉크 외곽선. 같은 재질은 한 번에 그리도록 합친다.
+  - `arenaLook.ts`, `scenery.ts`, `sky.ts`: 맵, 주변 도시, 하늘
+  - `Avatar.ts`, `weapons.ts`, `hands.ts`: 상대 캐릭터, 무기, 손
 
 다른 렌더링 엔진으로 바꾸려면 `GameView`를 구현하는 클래스를 새로 만들고 `main.ts`에서 교체한다.
 이 경계는 `test/boundaries.test.ts`가 검사한다.

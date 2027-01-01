@@ -109,7 +109,8 @@ export class Game {
       .map(([id, p]) => ({
         id, ...this.positionOf(p),
         yaw: this.predict.value(p, "yaw"), pitch: this.predict.value(p, "pitch"), height: this.predict.value(p, "height"),
-        speed: Math.hypot(p.vx, p.vz), grounded: p.grounded, sliding: p.slideTicks > 0, slot: p.slot, alive: p.alive,
+        forward: -p.vx * Math.sin(p.yaw) - p.vz * Math.cos(p.yaw), right: p.vx * Math.cos(p.yaw) - p.vz * Math.sin(p.yaw),
+        grounded: p.grounded, sliding: p.slideTicks > 0, slot: p.slot, alive: p.alive,
       }));
   }
 
@@ -168,6 +169,7 @@ export class Game {
 
     this.on("shot", (m) => {
       sound.shot(m.slot, this.volumeAt(m.from) * 0.8);
+      view.playerAttack(m.by, m.slot);
       if (WEAPONS[m.slot]!.kind === "gun") {
         view.tracer({ ...m.from, y: m.from.y - 0.2 }, m.to);
         view.impact(m.to, "wall");

@@ -13,6 +13,8 @@ const NAME_KEY = "weblox.name";
 const NO_SERVER = "서버에 연결할 수 없다.";
 
 const canvas = byId<HTMLCanvasElement>("view");
+// The signs on the map are drawn with this font, so it has to be there first.
+await document.fonts.load('400 40px "Black Han Sans"', "WEBLOX12").catch(() => []);
 /** The one place that picks a graphics engine. */
 const view: GameView = new ThreeView(canvas);
 const controls = new Controls(canvas);

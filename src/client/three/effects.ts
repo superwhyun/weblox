@@ -1,75 +1,196 @@
 import * as THREE from "three";
 import { BLAST_RADIUS } from "../../shared/grenade.ts";
 import type { Vec3 } from "../../shared/vec.ts";
+import { createFlash } from "./flash.ts";
 
-interface Effect { object: THREE.Object3D; age: number; life: number; update: (t: number, dt: number) => void; dispose: () => void; }
+interface Effect { object: THREE.Object3D; age: number; life: number; update: (t: number, dt: number) => void; }
 
-/** Short-lived tracers, sparks, and explosions. */
+const WHITE_STAR: readonly (readonly [string, number])[] = [["#3d0410", 1.12], ["#ffffff", 1]];
+const GOLD_STAR: readonly (readonly [string, number])[] = [["#5c1a05", 1.12], ["#ffd02b", 1], ["#fffbe0", 0.5]];
+const DUST: readonly (readonly [string, number])[] = [["#6d7388", 1.15], ["#eef1f6", 1]];
+const TRAIL_POINTS = 26;
+const TRAIL_LIFE = 0.55;
+
+const fade = (object: THREE.Object3D, opacity: number): void => {
+  object.traverse((o) => {
+    if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshBasicMaterial) { o.material.opacity = opacity; }
+  });
+};
+
+/** Frees what an effect created for itself. Shared geometry is kept. */
+function release(object: THREE.Object3D, shared: ReadonlySet<THREE.BufferGeometry>): void {
+  object.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) { return; }
+    if (!shared.has(o.geometry)) { o.geometry.dispose(); }
+    o.material.dispose();
+  });
+}
+
+/** Smoke ribbon behind a flying grenade: a white band with a cyan edge. */
+class Trail {
+  readonly object = new THREE.Group();
+  private readonly points: { at: THREE.Vector3; age: number }[] = [];
+  private readonly layers = ([["#62d6f2", 1.5], ["#f2fbff", 1]] as const).map(([color, width], i) => {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(TRAIL_POINTS * 6), 3).setUsage(THREE.DynamicDrawUsage));
+    geometry.setIndex(Array.from({ length: TRAIL_POINTS - 1 }, (_, k) => [k * 2, k * 2 + 1, k * 2 + 2, k * 2 + 1, k * 2 + 3, k * 2 + 2]).flat());
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, depthWrite: false }));
+    mesh.renderOrder = 1 + i;
+    mesh.frustumCulled = false;
+    this.object.add(mesh);
+    return { geometry, width };
+  });
+
+  /** Pass null once the grenade is gone. Returns false when the smoke has cleared. */
+  update(dt: number, head: Vec3 | null, camera: THREE.Camera): boolean {
+    for (const p of this.points) { p.age += dt; }
+    while (this.points.length && this.points.at(-1)!.age > TRAIL_LIFE) { this.points.pop(); }
+    if (head) {
+      this.points.unshift({ at: new THREE.Vector3(head.x, head.y, head.z), age: 0 });
+      this.points.length = Math.min(this.points.length, TRAIL_POINTS);
+    }
+    for (const { geometry, width } of this.layers) { this.write(geometry, width, camera); }
+    return head !== null || this.points.length > 1;
+  }
+
+  private write(geometry: THREE.BufferGeometry, width: number, camera: THREE.Camera): void {
+    const position = geometry.getAttribute("position") as THREE.BufferAttribute;
+    for (let i = 0; i < TRAIL_POINTS; i++) {
+      const p = this.points[Math.min(i, this.points.length - 1)];
+      if (!p) { position.setXYZ(i * 2, 0, -50, 0).setXYZ(i * 2 + 1, 0, -50, 0); continue; }
+      const next = this.points[Math.min(i + 1, this.points.length - 1)]!;
+      const before = this.points[Math.max(0, Math.min(i, this.points.length - 1) - 1)]!;
+      const side = before.at.clone().sub(next.at).cross(camera.position.clone().sub(p.at)).normalize();
+      const size = 0.075 * width * (1 - p.age / TRAIL_LIFE) * (1 + 0.3 * Math.sin(i * 1.7));
+      position.setXYZ(i * 2, p.at.x + side.x * size, p.at.y + side.y * size, p.at.z + side.z * size);
+      position.setXYZ(i * 2 + 1, p.at.x - side.x * size, p.at.y - side.y * size, p.at.z - side.z * size);
+    }
+    position.needsUpdate = true;
+  }
+}
+
+/** Short-lived drawings in the world: tracers, impact stars, explosions, dust, and smoke trails. */
 export class Effects {
   private active: Effect[] = [];
-  private readonly unit = new THREE.BoxGeometry(1, 1, 1);
-  private readonly ball = new THREE.IcosahedronGeometry(1, 2);
+  private readonly trails = new Map<string, Trail>();
+  private readonly cube = new THREE.BoxGeometry(1, 1, 1);
+  private readonly shared = new Set<THREE.BufferGeometry>([this.cube]);
 
-  constructor(private readonly scene: THREE.Scene) {}
+  constructor(private readonly scene: THREE.Scene, private readonly camera: THREE.Camera) {}
 
   tracer(from: Vec3, to: Vec3): void {
     const a = new THREE.Vector3(from.x, from.y, from.z);
     const b = new THREE.Vector3(to.x, to.y, to.z);
     const length = a.distanceTo(b);
-    if (length < 1) { return; }
-    const material = new THREE.MeshBasicMaterial({ color: 0xfff3b0, transparent: true });
-    const mesh = new THREE.Mesh(this.unit, material);
-    mesh.position.copy(a).lerp(b, 0.5);
-    mesh.lookAt(b);
-    mesh.scale.set(0.02, 0.02, length);
-    this.add(mesh, 0.08, (t) => { material.opacity = 0.8 * (1 - t); }, () => material.dispose());
+    if (length < 1.5) { return; }
+    const root = new THREE.Group();
+    for (const [color, width] of [["#ff9d2b", 0.05], ["#fff6c8", 0.024]] as const) {
+      const streak = new THREE.Mesh(this.cube, new THREE.MeshBasicMaterial({ color, transparent: true }));
+      streak.scale.set(width, width, 1);
+      root.add(streak);
+    }
+    root.lookAt(b.clone().sub(a));
+    // A short streak that races along the path reads better than a line over its full length.
+    const streak = Math.min(length * 0.45, 7);
+    this.add(root, 0.09, (t) => {
+      root.position.copy(a).lerp(b, Math.min(1, (streak / 2 + t * (length - streak / 2)) / length));
+      for (const child of root.children) { child.scale.z = streak * (1 - t * 0.6); }
+      fade(root, 1 - t * t);
+    });
   }
 
-  sparks(at: Vec3, color: number, count = 6): void {
-    const material = new THREE.MeshBasicMaterial({ color });
+  star(at: Vec3, size: number, life = 0.16, layers = GOLD_STAR): void {
+    const star = createFlash(size, 1 + Math.floor(Math.random() * 1e6), layers);
+    star.position.set(at.x, at.y, at.z);
+    // Pull it slightly towards the viewer, so the surface behind does not cut through it.
+    star.position.add(this.camera.position.clone().sub(star.position).setLength(0.15));
+    const turn = Math.random() * Math.PI * 2;
+    this.add(star, life, (t) => {
+      star.quaternion.copy(this.camera.quaternion).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), turn));
+      star.scale.setScalar(0.55 + 0.6 * Math.sqrt(t));
+      fade(star, t < 0.6 ? 1 : 1 - (t - 0.6) / 0.4);
+    });
+  }
+
+  hitStar(at: Vec3, head: boolean): void {
+    this.star(at, head ? 0.42 : 0.28, 0.2, head ? GOLD_STAR : WHITE_STAR);
+    this.chips(at, head ? "#ffd02b" : "#f5262b", 7, 5);
+  }
+
+  chips(at: Vec3, color: string, count: number, speed: number): void {
     const root = new THREE.Group();
     root.position.set(at.x, at.y, at.z);
+    const material = new THREE.MeshBasicMaterial({ color });
     const bits = Array.from({ length: count }, () => {
-      const mesh = new THREE.Mesh(this.unit, material);
-      mesh.scale.setScalar(0.05);
+      const mesh = new THREE.Mesh(this.cube, material);
       root.add(mesh);
-      return { mesh, v: new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.8, Math.random() - 0.5).multiplyScalar(6) };
+      return { mesh, size: 0.03 + Math.random() * 0.04, v: new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.8, Math.random() - 0.5).multiplyScalar(speed * 1.6) };
     });
-    this.add(root, 0.3, (t, dt) => {
-      for (const { mesh, v } of bits) {
+    this.add(root, 0.35, (t, dt) => {
+      for (const { mesh, size, v } of bits) {
         v.y -= 14 * dt;
         mesh.position.addScaledVector(v, dt);
-        mesh.scale.setScalar(0.05 * (1 - t));
+        mesh.rotation.x += dt * 9;
+        mesh.scale.setScalar(size * (1 - t));
       }
-    }, () => material.dispose());
+    });
+  }
+
+  /** A cloud of flat puffs that grow and shrink. */
+  puff(at: Vec3, size: number, count: number, spread: number): void {
+    for (let i = 0; i < count; i++) {
+      const offset = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.6, Math.random() - 0.5).multiplyScalar(spread * 2);
+      const puff = new THREE.Group();
+      DUST.forEach(([color, scale], layer) => {
+        const disc = new THREE.Mesh(new THREE.CircleGeometry(size * scale, 9), new THREE.MeshBasicMaterial({ color, transparent: true }));
+        disc.position.z = layer * 0.01;
+        disc.renderOrder = 1 + layer;
+        puff.add(disc);
+      });
+      const start = new THREE.Vector3(at.x, at.y, at.z);
+      this.add(puff, 0.35 + Math.random() * 0.3, (t) => {
+        puff.position.copy(start).addScaledVector(offset, Math.sqrt(t));
+        puff.quaternion.copy(this.camera.quaternion);
+        puff.scale.setScalar(Math.sin(Math.PI * Math.min(1, 0.15 + t * 0.85)));
+      });
+    }
   }
 
   explosion(at: Vec3): void {
-    // Double-sided, so the flash is still visible from inside the blast.
-    const material = new THREE.MeshBasicMaterial({
-      color: 0xffb13d, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    });
-    const mesh = new THREE.Mesh(this.ball, material);
-    mesh.position.set(at.x, at.y, at.z);
-    this.add(mesh, 0.35, (t) => {
-      mesh.scale.setScalar(0.3 + BLAST_RADIUS * 0.6 * (1 - (1 - t) ** 3));
-      material.opacity = 0.75 * (1 - t);
-    }, () => material.dispose());
-    this.sparks(at, 0xf4c13d, 24);
+    const centre = { x: at.x, y: at.y + 0.5, z: at.z };
+    this.star(centre, BLAST_RADIUS * 0.5, 0.3, [["#5c1a05", 1.08], ["#ff7a12", 1], ["#ffd02b", 0.72], ["#fffbe0", 0.42]]);
+    this.puff(centre, 0.55, 12, 2.1);
+    this.chips(centre, "#ffb02b", 18, 11);
   }
 
-  update(dt: number): void {
+  trail(id: string, head: Vec3, dt: number): void {
+    let trail = this.trails.get(id);
+    if (!trail) {
+      trail = new Trail();
+      this.trails.set(id, trail);
+      this.scene.add(trail.object);
+    }
+    trail.update(dt, head, this.camera);
+  }
+
+  update(dt: number, flying: ReadonlySet<string>): void {
+    for (const [id, trail] of this.trails) {
+      if (flying.has(id) || trail.update(dt, null, this.camera)) { continue; }
+      this.scene.remove(trail.object);
+      release(trail.object, this.shared);
+      this.trails.delete(id);
+    }
     this.active = this.active.filter((e) => {
       e.age += dt;
-      if (e.age >= e.life) { this.scene.remove(e.object); e.dispose(); return false; }
+      if (e.age >= e.life) { this.scene.remove(e.object); release(e.object, this.shared); return false; }
       e.update(e.age / e.life, dt);
       return true;
     });
   }
 
-  private add(object: THREE.Object3D, life: number, update: Effect["update"], dispose: () => void): void {
+  private add(object: THREE.Object3D, life: number, update: Effect["update"]): void {
     this.scene.add(object);
     update(0, 0);
-    this.active.push({ object, age: 0, life, update, dispose });
+    this.active.push({ object, age: 0, life, update });
   }
 }

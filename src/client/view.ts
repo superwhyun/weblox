@@ -13,7 +13,9 @@ export interface PlayerPose extends Vec3 {
   yaw: number;
   pitch: number;
   height: number;
-  speed: number;
+  /** Speed along and across the direction the player faces, in metres per second. */
+  forward: number;
+  right: number;
   grounded: boolean;
   sliding: boolean;
   slot: number;
@@ -48,6 +50,8 @@ export interface GameView {
   look(dx: number, dy: number): void;
   /** Plays the local player's attack animation. */
   attack(slot: number): void;
+  /** The same for another player. */
+  playerAttack(id: string, slot: number): void;
   tracer(from: Vec3, to: Vec3): void;
   impact(at: Vec3, kind: Impact): void;
   explosion(at: Vec3): void;

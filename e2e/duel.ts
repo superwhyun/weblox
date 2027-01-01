@@ -45,30 +45,35 @@ const phase = (page: Page) => page.evaluate(() => (window as any).__duel.room.st
 const waitPhase = (page: Page, want: string, timeout = 15_000) =>
   page.waitForFunction((w) => (window as any).__duel.room.state.phase === w, want, { timeout });
 
-/** Walks the open lane with the real movement keys. With `aim`, also tracks and shoots the opponent. */
-async function runBot(page: Page, aim: boolean): Promise<void> {
-  await page.evaluate((shoot) => {
+/** Lets the computer opponent's brain press the buttons. With `shoot` off, it never pulls the trigger. */
+async function runBot(page: Page, shoot: boolean): Promise<void> {
+  await page.evaluate(async (armed) => {
+    const load = (path: string) => import(/* @vite-ignore */ path);
+    const [{ BotBrain }, { NavGrid }, { SKILLS }, arena, { Button }] = await Promise.all([
+      load("/src/server/bot/BotBrain.ts"), load("/src/server/bot/NavGrid.ts"), load("/src/server/bot/skills.ts"),
+      load("/src/shared/arena.ts"), load("/src/shared/buttons.ts"),
+    ]);
     const { room, game, controls } = (window as any).__duel;
-    const bot = (window as any).__bot = { maxEma: 0, samples: 0 };
-    const key = (type: string, code: string) => dispatchEvent(new KeyboardEvent(type, { code }));
-    let down = false;
-    setInterval(() => {
+    const nav = new NavGrid(arena.ARENA, arena.ARENA_HALF_X, arena.ARENA_HALF_Z);
+    const brain = new BotBrain(SKILLS[armed ? "hard" : "normal"], nav, arena.ARENA);
+    const bot = (window as any).__bot = { maxEma: 0, steps: 0, shots: 0, round: -1 };
+    const human = controls.sample.bind(controls);
+    controls.sample = () => {
       const s = game.sim;
       bot.maxEma = Math.max(bot.maxEma, game.drift.ema);
-      bot.samples++;
-      const live = room.state.phase === "live" && s.alive;
-      if (live !== down) { key(live ? "keydown" : "keyup", "KeyW"); down = live; }
-      if (!live) { controls.firing = false; return; }
+      bot.steps++;
+      if (bot.round !== room.state.round) { bot.round = room.state.round; brain.startRound(controls.yaw, { x: -s.x, y: 0, z: -s.z }); }
+      if (room.state.phase !== "live") { return human(); }
       const foe = [...room.state.players.entries()].find(([id]: any) => id !== room.sessionId)?.[1] as any;
-      const near = foe && Math.hypot(foe.x - s.x, foe.z - s.z) < 16 && Math.abs(s.z + 4) < 1 && Math.abs(foe.z + 4) < 1.5;
-      const goal = near && shoot ? { x: game.predict.value(foe, "x"), z: game.predict.value(foe, "z") }
-        : { x: Math.abs(s.z + 4) > 0.5 ? s.x : s.x > 0 === (bot as any).east ? -s.x : 0, z: -4 };
-      if ((bot as any).round !== room.state.round) { (bot as any).round = room.state.round; (bot as any).east = s.x > 0; }
-      controls.yaw = Math.atan2(-(goal.x - s.x), -(goal.z - s.z));
-      controls.pitch = near ? -0.05 : 0;
-      controls.firing = Boolean(near && shoot);
-    }, 8);
-  }, aim);
+      const value = (f: string) => game.predict.value(foe, f);
+      const seen = foe && { x: value("x"), y: value("y"), z: value("z"), height: value("height"), vx: foe.vx, vz: foe.vz, alive: foe.alive };
+      const cmd = brain.think(s, seen ?? null);
+      if (!armed) { cmd.buttons &= ~Button.FIRE; }
+      if (cmd.buttons & Button.FIRE) { bot.shots++; }
+      Object.assign(controls, { yaw: cmd.yaw, pitch: cmd.pitch });
+      return cmd;
+    };
+  }, shoot);
 }
 
 const vite = await createServer({ server: { port: PORT, strictPort: true }, logLevel: "warn" });
@@ -113,12 +118,12 @@ try {
   await runBot(b, false);
 
   await waitPhase(a, "live");
-  await a.waitForFunction(() => (window as any).__duel.controls.firing, undefined, { timeout: 15_000 });
+  await a.waitForFunction(() => (window as any).__bot.shots > 0, undefined, { timeout: 30_000 });
   await Promise.all([a.screenshot({ path: `${SHOTS}5-fight.png` }), b.screenshot({ path: `${SHOTS}6-fight-b.png` })]);
-  await waitPhase(a, "roundEnd");
+  await waitPhase(a, "roundEnd", 60_000);
   await a.screenshot({ path: `${SHOTS}7-round.png` });
 
-  await waitPhase(a, "matchEnd", 75_000);
+  await waitPhase(a, "matchEnd", 150_000);
   const result = await a.evaluate(() => {
     const { room, game } = (window as any).__duel;
     const s = room.state;
