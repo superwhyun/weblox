@@ -193,8 +193,7 @@ describe("the whole arsenal", () => {
     console.log(`${label}: ${wins}/${ROUNDS} wins, ${seconds.toFixed(1)} s, undecided ${rounds.filter((r) => r.winner < 0).length}`);
     expect(rounds.some((r) => r.used.has(kit[0]))).toBe(true);
     expect(wins).toBeGreaterThan(ROUNDS * 0.15);
-    // The user asked for a shotgun three times as fast.
-    if (kit[0] !== Arm.SHOTGUN) { expect(wins).toBeLessThan(ROUNDS * 0.85); }
+    expect(wins).toBeLessThan(ROUNDS * 0.85);
     expect(seconds).toBeLessThan(45);
   });
 
