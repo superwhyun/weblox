@@ -36,10 +36,10 @@ export class Mixer {
     this.input = ctx.createGain();
     this.input.gain.value = MASTER_VOLUME;
     const glue = ctx.createDynamicsCompressor();
-    glue.threshold.value = -12;
+    glue.threshold.value = -9;
     glue.knee.value = 8;
-    glue.ratio.value = 6;
-    glue.attack.value = 0.002;
+    glue.ratio.value = 4;
+    glue.attack.value = 0.004;
     glue.release.value = 0.14;
     const limit = ctx.createWaveShaper();
     limit.curve = softLimit();

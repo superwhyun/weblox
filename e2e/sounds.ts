@@ -6,6 +6,7 @@ import { chromium } from "playwright-core";
 
 const BASE = process.env.BASE ?? "http://localhost:5173";
 const FULL_SCALE = 0.999;
+const CLEAR_DIP = 8;
 
 interface Play { cue: string; at: number; from?: { x: number; y: number; z: number }; }
 const burst = (cue: string, count: number, gap: number, from?: Play["from"]): Play[] =>
@@ -33,7 +34,7 @@ try {
   page.on("console", (m) => { if (m.type() === "error") { errors.push(m.text()); } });
   // tsx wraps named functions in a helper that the page does not have.
   await page.addInitScript("globalThis.__name = (f) => f");
-  await page.goto(`${BASE}/sounds.html`);
+  await page.goto(`${BASE}/sounds.html`, { waitUntil: "networkidle" });
   const results = await page.evaluate(async (scenes) => {
     const load = (path: string): Promise<any> => import(/* @vite-ignore */ path);
     const { Mixer } = await load("/src/client/audio/Mixer.ts");
@@ -53,16 +54,24 @@ try {
       let loudest = 0;
       for (let i = 0; i < out.length; i += 2400) { loudest = Math.max(loudest, rms(sides[0]!.subarray(i, i + 4800)), rms(sides[1]!.subarray(i, i + 4800))); }
       const rounded = sides[0]!.reduce((n, v) => n + (Math.abs(v) > 0.8 ? 1 : 0), 0) / 48;
-      return { name, peak, loudest, left: rms(sides[0]!), right: rms(sides[1]!), rounded };
+      // Between two shots of a burst the sound has to drop, or the burst becomes one long noise.
+      const gap = plays.length > 1 && new Set(plays.map((p) => p.cue)).size === 1 ? plays[1]!.at - plays[0]!.at : 0;
+      const dips = plays.slice(2, -1).map(({ at }) => {
+        const levels = Array.from({ length: Math.floor(gap / 0.01) }, (_, i) => rms(sides[0]!.subarray(Math.round((at + i * 0.01) * 48_000), Math.round((at + (i + 1) * 0.01) * 48_000))));
+        return 20 * Math.log10(Math.max(...levels) / Math.max(Math.min(...levels), 1e-6));
+      }).sort((a, b) => a - b);
+      const dip = gap > 0 ? dips[Math.floor(dips.length / 2)]! : null;
+      return { name, dip, peak, loudest, left: rms(sides[0]!), right: rms(sides[1]!), rounded };
     }));
   }, SCENES);
   const dB = (v: number): string => (20 * Math.log10(Math.max(v, 1e-6))).toFixed(1).padStart(6);
   console.log("peak dB | loudest 0.1 s dB | left dB | right dB | ms in the limiter");
-  for (const r of results) { console.log(dB(r.peak), dB(r.loudest), dB(r.left), dB(r.right), r.rounded.toFixed(1).padStart(6), r.name); }
+  for (const r of results) { console.log(dB(r.peak), dB(r.loudest), dB(r.left), dB(r.right), r.rounded.toFixed(1).padStart(6), r.name, r.dip === null ? "" : `(drops ${r.dip.toFixed(1)} dB between shots)`); }
 
   const failures = [
     ...errors,
     ...results.filter((r) => r.peak >= FULL_SCALE).map((r) => `${r.name} clips`),
+    ...results.filter((r) => r.dip !== null && r.dip < CLEAR_DIP).map((r) => `${r.name} blurs into one noise`),
     ...results.filter((r) => r.peak < 0.02).map((r) => `${r.name} is silent`),
   ];
   const side = (name: string) => results.find((r) => r.name === `rifle, ${name}`)!;

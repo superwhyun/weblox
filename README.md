@@ -74,6 +74,14 @@ Node에 내장된 SQLite를 쓰므로 따로 설치할 것이 없고 Node 22.13 
 | `npm run test:e2e:leave` | 대기 중, 경기 중, 경기 후, AI 대결에서 나가기와 빈 방 정리 확인 |
 | `npm run test:e2e:ranking` | Chrome에서 계정 두 개로 대전하고 점수와 순위표 확인 |
 
+## 효과음
+
+총, 폭발, 명중, 근접 공격, 장전 소리는 CC0 녹음으로 만들었다. 출처는 `src/client/audio/samples/CREDITS.md`에 있다.
+신호음과 이동, 회복 소리는 코드로 합성한다.
+
+개발 서버의 `/sounds.html`에서 모든 소리를 차례로 들을 수 있다. 게임 빌드에는 들어가지 않는다.
+`npm run test:e2e:sounds`는 개발 서버가 켜져 있을 때 연사와 겹친 소리를 계산해 음량, 잘림, 좌우를 검사한다.
+
 ## 구조
 
 - `src/shared`: 서버와 클라이언트가 함께 쓰는 규칙. 이동, 충돌, 무기, 맵, 경기 진행.
@@ -81,6 +89,7 @@ Node에 내장된 SQLite를 쓰므로 따로 설치할 것이 없고 Node 22.13 
 - `src/server/bot`: AI 상대. 사람과 같은 입력만 만들어 내므로 이동, 탄약, 재장전 규칙이 똑같이 적용된다.
 - `src/server/accounts`: 계정, 점수, 순위. 다른 로그인 방식은 `identities` 표에 종류를 추가해 같은 계정에 연결한다.
 - `src/client`: 조작, 소리, 화면 정보. 자기 이동만 미리 계산하고 판정은 서버에 맡긴다.
+- `src/client/audio`: 녹음 재생. `cues.ts`는 소리 목록과 음량, `Mixer.ts`는 거리, 방향, 울림, 겹침 처리.
 - `src/client/three`: Three.js를 쓰는 유일한 폴더. `src/client/view.ts`의 `GameView`를 구현한다. 모델과 그림은 모두 코드로 만든다.
   - `toon.ts`, `InkBatch.ts`: 네 단계 음영과 잉크 외곽선. 같은 재질은 한 번에 그리도록 합친다.
   - `arenaLook.ts`, `scenery.ts`, `sky.ts`: 맵, 주변 도시, 하늘
