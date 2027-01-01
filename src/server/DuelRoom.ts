@@ -5,12 +5,16 @@ import { ALL_BUTTONS } from "../shared/buttons.ts";
 import { blastDamage, resolveShot, type TargetPose } from "../shared/combat.ts";
 import { MAX_HP, MAX_REWIND_MS, PATCH_MS, RECONNECT_SECONDS, TICK_RATE } from "../shared/constants.ts";
 import { BLAST_RADIUS, SELF_DAMAGE_SCALE, stepGrenade, throwGrenade, type GrenadeBody } from "../shared/grenade.ts";
-import { advanceMatch, forfeitTo, newMatch, startMatch, type Match, type Seats, type Team } from "../shared/match.ts";
+import {
+  advanceMatch, forfeitTo, isContested, matchWinner, newMatch, startMatch, type Match, type Seats, type Team,
+} from "../shared/match.ts";
 import type { ServerMessages } from "../shared/messages.ts";
 import { freshLoadout, stepPlayer, type Action, type Command } from "../shared/player.ts";
 import { DuelState, Grenade, Player, PlayerInput } from "../shared/schema.ts";
 import type { Vec3 } from "../shared/vec.ts";
 import { Slot, WEAPONS } from "../shared/weapons.ts";
+import { RankedSeats } from "./accounts/RankedSeats.ts";
+import { accounts } from "./accounts/store.ts";
 import { BotBrain } from "./bot/BotBrain.ts";
 import { NavGrid } from "./bot/NavGrid.ts";
 import { SKILLS } from "./bot/skills.ts";
@@ -52,6 +56,9 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
   private match: Match = newMatch();
   private readonly budgets = new Map<string, InputBudget>();
   private readonly flying = new Map<string, LiveGrenade>();
+  private readonly ranked = new RankedSeats(accounts);
+  /** Set when the server closes the room, so that nobody is charged with leaving. */
+  private closing = false;
   private pendingHits: PendingHit[] = [];
   private nextGrenadeId = 0;
   private brain: BotBrain | null = null;
@@ -71,8 +78,10 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
     await this.setPrivate(true);
   }
 
-  onJoin(client: Client, options?: { name?: unknown }) {
-    this.seat(client.sessionId, cleanName(options?.name));
+  onJoin(client: Client, options?: { name?: unknown; token?: unknown }) {
+    const account = accounts.findByToken(options?.token);
+    const { team } = this.seat(client.sessionId, account?.name ?? cleanName(options?.name));
+    this.ranked.join(client.sessionId, team as Team, account);
     this.budgets.set(client.sessionId, new InputBudget());
   }
 
@@ -83,13 +92,14 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
     this.seat(BOT_ID, `AI ${BOT_LABELS[level]}`);
   }
 
-  private seat(id: string, name: string) {
+  private seat(id: string, name: string): Player {
     const taken = [...this.state.players.values()].map((p) => p.team);
     const player = new Player();
     player.name = name;
     player.team = taken.includes(0) ? 1 : 0;
     this.state.players.set(id, player);
     this.respawn(player);
+    return player;
   }
 
   onDrop(client: Client) {
@@ -109,9 +119,17 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
     this.state.players.delete(client.sessionId);
     this.budgets.delete(client.sessionId);
     const [rest] = this.state.players.values();
+    // If both lost their connection, the network is to blame and nobody gains points.
+    if (rest?.connected && !this.closing && isContested(this.match)) { this.settle(rest.team as Team, true); }
+    this.ranked.leave(client.sessionId);
     if (rest && this.match.phase !== "waiting") {
       this.setMatch(forfeitTo(this.match, rest.team as Team));
     }
+  }
+
+  disconnect(closeCode?: number) {
+    this.closing = true;
+    return super.disconnect(closeCode);
   }
 
   private step(ctx: StepContext) {
@@ -236,8 +254,18 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
     const previous = this.match;
     if (next === previous) { return; }
     this.match = next;
-    if (next.phase !== previous.phase) { this.enterPhase(next); }
+    if (next.phase !== previous.phase) {
+      this.enterPhase(next);
+      const winner = next.phase === "roundEnd" ? matchWinner(next) : null;
+      if (winner !== null) { this.settle(winner, false); }
+    }
     this.state.secondsLeft = Math.ceil(next.ticksLeft / TICK_RATE);
+  }
+
+  private settle(winner: Team, forfeit: boolean) {
+    for (const [id, message] of this.ranked.settle({ winner, scores: this.match.scores, forfeit })) {
+      this.clients.get(id)?.send("rating", message satisfies ServerMessages["rating"]);
+    }
   }
 
   private enterPhase(next: Match) {
