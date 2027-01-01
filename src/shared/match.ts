@@ -29,6 +29,16 @@ const startRound = (m: Match): Match =>
 
 export const startMatch = (): Match => startRound(newMatch());
 
+/** The team that has won enough rounds, or null while the match is still open. */
+export function matchWinner({ scores }: Match): Team | null {
+  if (Math.max(...scores) < ROUNDS_TO_WIN) { return null; }
+  return scores[0] > scores[1] ? 0 : 1;
+}
+
+/** Fighting has started and nobody has won yet. Leaving now counts as a loss. */
+export const isContested = (m: Match): boolean =>
+  matchWinner(m) === null && (m.phase === "live" || m.phase === "roundEnd" || (m.phase === "countdown" && m.round > 1));
+
 /** The remaining player takes the match when the opponent leaves for good. */
 export const forfeitTo = (m: Match, winner: Team): Match =>
   ({ ...m, phase: "matchEnd", ticksLeft: seconds(FORFEIT_SECONDS), winner, forfeit: true });
@@ -59,7 +69,7 @@ export function advanceMatch(m: Match, seats: Seats): Match {
     }
     case "roundEnd":
       if (ticksLeft > 0) { return { ...m, ticksLeft }; }
-      return Math.max(...m.scores) >= ROUNDS_TO_WIN ? { ...m, phase: "matchEnd", ticksLeft: 0 } : startRound(m);
+      return matchWinner(m) !== null ? { ...m, phase: "matchEnd", ticksLeft: 0 } : startRound(m);
     case "matchEnd":
       if (!m.forfeit) { return m; }
       return ticksLeft > 0 ? { ...m, ticksLeft } : newMatch();

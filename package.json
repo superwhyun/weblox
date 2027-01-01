@@ -5,7 +5,7 @@
   "description": "Browser 1v1 FPS duel built on Colyseus and Three.js",
   "type": "module",
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=22.13.0"
   },
   "scripts": {
     "dev": "vite",
@@ -15,7 +15,8 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "tsx e2e/duel.ts",
-    "test:e2e:bot": "tsx e2e/bot.ts"
+    "test:e2e:bot": "tsx e2e/bot.ts",
+    "test:e2e:ranking": "tsx e2e/ranking.ts"
   },
   "dependencies": {
     "@colyseus/schema": "^5.0.53",

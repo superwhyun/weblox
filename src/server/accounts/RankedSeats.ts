@@ -1,0 +1,45 @@
+import type { RatingMessage, UnrankedReason } from "../../shared/accounts.ts";
+import type { Team } from "../../shared/match.ts";
+import type { Account, AccountStore } from "./AccountStore.ts";
+
+interface Seat { sessionId: string; team: Team; accountId: number | null; }
+export interface Outcome { winner: Team; scores: readonly [number, number]; forfeit: boolean; }
+
+/** Remembers which account sits where in one room, and turns a decided match into a ranking result. */
+export class RankedSeats {
+  private seats: readonly Seat[] = [];
+
+  constructor(private readonly store: AccountStore) {}
+
+  join(sessionId: string, team: Team, account: Account | null): void {
+    this.seats = [...this.seats, { sessionId, team, accountId: account?.id ?? null }];
+  }
+
+  leave(sessionId: string): void { this.seats = this.seats.filter((s) => s.sessionId !== sessionId); }
+
+  /** Returns what to tell each player. Empty for a game against the computer, which has no seat here. */
+  settle({ winner, scores, forfeit }: Outcome): Map<string, RatingMessage> {
+    const won = this.seats.find((s) => s.team === winner);
+    const lost = this.seats.find((s) => s.team !== winner);
+    if (!won || !lost) { return new Map(); }
+    const unranked = (reason: UnrankedReason): Map<string, RatingMessage> =>
+      new Map([won, lost].map((s) => [s.sessionId, { ranked: false, reason }]));
+
+    if (won.accountId === null || lost.accountId === null) { return unranked("guest"); }
+    if (won.accountId === lost.accountId) { return unranked("sameAccount"); }
+    try {
+      const saved = this.store.record({
+        winnerId: won.accountId, loserId: lost.accountId,
+        winnerScore: scores[won.team], loserScore: scores[lost.team], forfeit,
+      });
+      return new Map<string, RatingMessage>([
+        [won.sessionId, { ranked: true, rating: saved.winner.rating, delta: saved.points }],
+        [lost.sessionId, { ranked: true, rating: saved.loser.rating, delta: -saved.points }],
+      ]);
+    } catch (error) {
+      // A database problem must not stop the room.
+      console.error("[accounts] match not recorded:", error);
+      return unranked("error");
+    }
+  }
+}

@@ -7,6 +7,8 @@ import { mkdirSync } from "node:fs";
 import { chromium, type Page } from "playwright-core";
 import { createServer } from "vite";
 
+/** Keeps test matches out of the real ranking. */
+process.env.WEBLOX_DB = ":memory:";
 const PORT = 5199;
 const BASE = `http://localhost:${PORT}/`;
 const ONE_WAY_DELAY_MS = 40;

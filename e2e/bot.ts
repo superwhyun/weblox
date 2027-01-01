@@ -3,6 +3,8 @@ import { mkdirSync } from "node:fs";
 import { chromium } from "playwright-core";
 import { createServer } from "vite";
 
+/** Keeps test matches out of the real ranking. */
+process.env.WEBLOX_DB = ":memory:";
 const PORT = 5197;
 const SHOTS = new URL("./shots/", import.meta.url).pathname;
 mkdirSync(SHOTS, { recursive: true });
@@ -15,7 +17,12 @@ const check = (name: string, ok: boolean, detail: unknown = ""): void => {
 // The server runs in this process, so its errors show up here.
 const serverErrors: string[] = [];
 const { error } = console;
-console.error = (...args: unknown[]) => { serverErrors.push(args.map(String).join(" ")); error(...args); };
+console.error = (...args: unknown[]) => {
+  const text = args.map(String).join(" ");
+  // Node 22 prints this for its built-in database. It is a notice, not an error.
+  if (!text.includes("ExperimentalWarning: SQLite")) { serverErrors.push(text); }
+  error(...args);
+};
 
 const vite = await createServer({ server: { port: PORT, strictPort: true }, logLevel: "warn" });
 await vite.listen();

@@ -2,6 +2,7 @@ import { Client, type Room } from "@colyseus/sdk";
 import type { BotLevel } from "../shared/bots.ts";
 import { ROOM_NAME } from "../shared/constants.ts";
 import type { DuelState } from "../shared/schema.ts";
+import type { Identity } from "./account.ts";
 
 const TOKEN_KEY = "weblox.seat";
 export type DuelConnection = Room<any, DuelState>;
@@ -36,12 +37,12 @@ export async function resumeSeat(): Promise<DuelConnection | null> {
   }
 }
 
-export async function enter(name: string): Promise<DuelConnection> {
+export async function enter(identity: Identity): Promise<DuelConnection> {
   const roomId = invitedRoom();
   return track(roomId
-    ? await client.joinById<DuelState>(roomId, { name })
-    : await client.create<DuelState>(ROOM_NAME, { name }));
+    ? await client.joinById<DuelState>(roomId, identity)
+    : await client.create<DuelState>(ROOM_NAME, identity));
 }
 
-export const enterBotGame = async (name: string, bot: BotLevel): Promise<DuelConnection> =>
-  track(await client.create<DuelState>(ROOM_NAME, { name, bot }));
+export const enterBotGame = async (identity: Identity, bot: BotLevel): Promise<DuelConnection> =>
+  track(await client.create<DuelState>(ROOM_NAME, { ...identity, bot }));

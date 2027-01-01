@@ -1,9 +1,11 @@
 import "@fontsource/black-han-sans/400.css";
 import "./style.css";
 import { BOT_LABELS, BOT_LEVELS } from "../shared/bots.ts";
+import { signIn, type Identity } from "./account.ts";
 import { Controls } from "./controls.ts";
 import { Game } from "./game.ts";
 import { byId, Hud } from "./hud.ts";
+import { RankingPanel } from "./ranking.ts";
 import { enter, enterBotGame, forgetSeat, inviteLink, invitedRoom, resumeSeat, type DuelConnection } from "./session.ts";
 import { Sound } from "./sound.ts";
 import { ThreeView } from "./three/ThreeView.ts";
@@ -19,6 +21,7 @@ await document.fonts.load('400 40px "Black Han Sans"', "WEBLOX12").catch(() => [
 const view: GameView = new ThreeView(canvas);
 const controls = new Controls(canvas);
 const sound = new Sound();
+const ranking = new RankingPanel(byId("menu"), byId("hud"));
 let game: Game | null = null;
 
 const setStatus = (text: string): void => { byId("status").textContent = text; };
@@ -65,6 +68,7 @@ async function start(room: DuelConnection): Promise<void> {
   byId("join-form").hidden = true;
   byId("pause").hidden = false;
   byId<HTMLInputElement>("link").value = inviteLink(room.roomId);
+  ranking.follow(room);
   syncMenu(room);
   room.onStateChange(() => syncMenu(room));
   controls.onLockChange = (locked) => {
@@ -94,14 +98,20 @@ function setUpMenu(): void {
   const join = byId<HTMLButtonElement>("join");
   const form = byId<HTMLFormElement>("join-form");
   if (invitedRoom()) { join.textContent = "대결 입장"; byId("solo").hidden = true; }
-  const attempt = async (connect: () => Promise<DuelConnection>, explain: () => string): Promise<boolean> => {
+  /** A problem with accounts must not stop people from playing. That match is just not ranked. */
+  const identify = (): Promise<Identity> => signIn(name.value).catch((error) => {
+    console.error(error);
+    return { name: name.value };
+  });
+  const attempt = async (connect: (identity: Identity) => Promise<DuelConnection>, explain: () => string): Promise<boolean> => {
     const buttons = form.querySelectorAll("button");
     buttons.forEach((b) => { b.disabled = true; });
     setStatus("");
     sound.unlock();
     try {
       localStorage.setItem(NAME_KEY, name.value);
-      await start(await connect());
+      await start(await connect(await identify()));
+      void ranking.refresh();
       return true;
     } catch (error) {
       console.error(error);
@@ -114,7 +124,7 @@ function setUpMenu(): void {
 
   form.onsubmit = (e) => {
     e.preventDefault();
-    void attempt(() => enter(name.value), () => {
+    void attempt(enter, () => {
       if (!invitedRoom()) { return NO_SERVER; }
       history.replaceState(null, "", location.pathname);
       join.textContent = "방 만들기";
@@ -127,7 +137,7 @@ function setUpMenu(): void {
     button.type = "button";
     button.textContent = BOT_LABELS[level];
     button.onclick = async () => {
-      if (await attempt(() => enterBotGame(name.value, level), () => NO_SERVER)) { await play(); }
+      if (await attempt((identity) => enterBotGame(identity, level), () => NO_SERVER)) { await play(); }
     };
     byId("solo").append(button);
   }
@@ -151,6 +161,7 @@ function setUpMenu(): void {
 }
 
 setUpMenu();
+void ranking.refresh();
 resumeSeat().then((room) => room && start(room)).catch((error) => {
   console.error(error);
   setStatus("이전 경기로 돌아가지 못했다.");
