@@ -17,7 +17,7 @@ const FLOOR_FRICTION = 0.75;
 
 
 export const ROCKET_SPEED = 30;
-export const ROCKET_BLAST_RADIUS = 4;
+export const ROCKET_BLAST_RADIUS = 6;
 const ROCKET_RADIUS = 0.15;
 const ROCKET_TICKS = 4 * TICK_RATE;
 
@@ -28,7 +28,7 @@ export const SMOKE_LIFT = 1.1;
 /** The edge of a cloud is too thin to hide anyone. */
 const SMOKE_DENSE = 0.85;
 
-export interface GrenadeBody extends Vec3 { vx: number; vy: number; vz: number; fuse: number; }
+export interface GrenadeBody extends Vec3 { vx: number; vy: number; vz: number; fuse: number; /** A rocket that ended on the target itself. */ direct?: true; }
 
 export function throwGrenade(s: SimState, yaw: number, pitch: number, arm: number = Arm.GRENADE, fuse = GRENADE_FUSE_TICKS): GrenadeBody {
   const dir = directionFrom(yaw, pitch);
@@ -81,7 +81,7 @@ export function stepRocket(r: GrenadeBody, dt: number, target: TargetPose | null
   const at = Math.min(wall, body);
   if (at >= reach + ROCKET_RADIUS) { return { ...r, ...along(r, dir, reach), fuse: r.fuse - 1 }; }
   // Goes off just short of the surface, so that the blast is not inside the wall.
-  return { ...r, ...along(r, dir, Math.max(0, at - ROCKET_RADIUS)), fuse: 0 };
+  return { ...r, ...along(r, dir, Math.max(0, at - ROCKET_RADIUS)), fuse: 0, ...(body < wall && { direct: true as const }) };
 }
 
 /** True when a cloud of smoke lies across the line between two points. */

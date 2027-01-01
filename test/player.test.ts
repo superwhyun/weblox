@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
-import { ARENA, SPAWNS } from "../src/shared/arena.ts";
+import { ARENA, ARENA_HALF_X, ARENA_HALF_Z, SPAWNS, WALL_HEIGHT } from "../src/shared/arena.ts";
 import { Button } from "../src/shared/buttons.ts";
 import { overlapsAny } from "../src/shared/collision.ts";
-import { CROUCH_HEIGHT, PLAYER_HALF_WIDTH, SLIDE_SPEED, STAND_HEIGHT, WALK_SPEED } from "../src/shared/constants.ts";
+import { CEILING, CROUCH_HEIGHT, GRAVITY, JUMP_SPEED, PLAYER_HALF_WIDTH, SLIDE_SPEED, STAND_HEIGHT, WALK_SPEED } from "../src/shared/constants.ts";
 import { SIM_FIELDS, stepPlayer, type Command, type SimState } from "../src/shared/player.ts";
 import { Arm, Slot, WEAPONS } from "../src/shared/weapons.ts";
 import { command, DT, FLOOR, makeBox, makePlayer } from "./helpers.ts";
@@ -158,6 +158,49 @@ describe("weapons", () => {
   });
 });
 
+describe("dashing around the map", () => {
+  test("the ceiling is above every jump and below the top of the outer walls", () => {
+    const highestFloor = Math.max(...ARENA.filter((b) => b.max.y < WALL_HEIGHT).map((b) => b.max.y));
+    expect(CEILING).toBeGreaterThan(highestFloor + JUMP_SPEED ** 2 / (2 * GRAVITY));
+    expect(CEILING).toBeLessThan(WALL_HEIGHT);
+  });
+
+  // From every place one can stand, in many directions: never inside a box, never outside, never stuck.
+  test("no dash ends inside something or off the map", () => {
+    const dashFrom = (x: number, y: number, z: number, yaw: number, pitch: number) => {
+      const s = makePlayer({ x, y, z, slot: Slot.MELEE, melee: Arm.KATANA });
+      for (let i = 0; i < 150; i++) {
+        stepPlayer(s, command({ buttons: (i < 3 ? Button.AIM : 0) | (i < 60 ? Button.FORWARD : 0), slot: Slot.MELEE, yaw, pitch }), DT, ARENA);
+        const lost = overlapsAny(s, PLAYER_HALF_WIDTH, s.height, ARENA) || Math.abs(s.x) > ARENA_HALF_X || Math.abs(s.z) > ARENA_HALF_Z || s.y < 0 || s.y > CEILING;
+        if (lost) { throw new Error(`from ${x},${y},${z} yaw ${yaw} pitch ${pitch}: ${s.x},${s.y},${s.z}`); }
+      }
+      return s;
+    };
+    let landed = 0;
+    let tried = 0;
+    const levels = [0, ...new Set(ARENA.map((b) => b.max.y))].filter((y) => y < WALL_HEIGHT);
+    for (let x = -21; x <= 21; x += 3) {
+      for (let z = -14; z <= 14; z += 2) {
+        for (const y of levels) {
+          const stands = !overlapsAny({ x, y, z }, PLAYER_HALF_WIDTH, STAND_HEIGHT, ARENA) && overlapsAny({ x, y: y - 0.01, z }, PLAYER_HALF_WIDTH, STAND_HEIGHT, ARENA);
+          if (!stands) { continue; }
+          for (const yaw of [0, 0.8, 1.57, 2.4, 3.14, 4, 4.71, 5.5]) {
+            for (const pitch of [-1.2, 0, 0.5, 1, 1.5]) { tried++; if (dashFrom(x, y, z, yaw, pitch).grounded) { landed++; } }
+          }
+        }
+      }
+    }
+    expect(tried).toBeGreaterThan(5000);
+    expect(landed).toBe(tried);
+  });
+
+  test("looking up carries the player onto a container", () => {
+    const s = makePlayer({ x: -10, y: 0, z: 4, slot: Slot.MELEE, melee: Arm.KATANA });
+    for (let i = 0; i < 60; i++) { stepPlayer(s, command({ buttons: Button.AIM | Button.FORWARD, slot: Slot.MELEE, yaw: Math.PI, pitch: 0.9 }), DT, ARENA); if (s.grounded && i > 15) { break; } }
+    expect(s.y).toBeCloseTo(2.6, 5);
+  });
+});
+
 describe("the contract with the client", () => {
   test("SIM_FIELDS lists every simulated field", () => {
     expect([...SIM_FIELDS].sort()).toEqual(Object.keys(makePlayer()).sort());
@@ -171,7 +214,7 @@ describe("the contract with the client", () => {
     for (let i = 0; i < 12_000; i++) {
       if (i % 20 === 0) {
         current = command({
-          buttons: Math.floor(random() * 2048) | Button.FORWARD, yaw: random() * 6, slot: Math.floor(random() * 4),
+          buttons: Math.floor(random() * 2048) | Button.FORWARD, yaw: random() * 6, pitch: random() * 3 - 1.5, slot: Math.floor(random() * 4),
         });
       }
       cmds.push(current);
@@ -187,6 +230,7 @@ describe("the contract with the client", () => {
     for (const cmd of cmds) { stepPlayer(b, cmd, DT, ARENA); }
     expect(a).toEqual(b);
     expect(a.y).toBeGreaterThanOrEqual(0);
-    expect(highest).toBeLessThan(6);
+    expect(highest).toBeLessThanOrEqual(CEILING);
+    expect([Math.abs(a.x) < ARENA_HALF_X, Math.abs(a.z) < ARENA_HALF_Z]).toEqual([true, true]);
   });
 });

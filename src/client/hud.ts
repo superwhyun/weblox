@@ -7,6 +7,8 @@ import { Arm, GRENADE_FUSE_TICKS, HEAL_TICKS, Slot, SLOT_COUNT, WEAPONS } from "
 
 /** Screen distance per radian near the centre, as a share of the window height, for the normal field of view. */
 const PIXELS_PER_RADIAN = 0.55;
+/** Share of the HP at which the number turns red. */
+const LOW_HP = 0.3;
 
 export const byId = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -63,7 +65,7 @@ export class Hud {
 
     setText(byId("hp"), String(me.hp));
     byId("hp-bar").style.transform = `scaleX(${me.hp / MAX_HP})`;
-    byId("hp").parentElement!.classList.toggle("low", me.hp <= 30);
+    byId("hp").parentElement!.classList.toggle("low", me.hp <= MAX_HP * LOW_HP);
 
     this.armor.hidden = sim.armor === Armor.NONE;
     setText(this.armor, `${ARMORS[sim.armor]?.label ?? ""} 방어구`);

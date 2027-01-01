@@ -61,7 +61,7 @@ try {
   await page.mouse.down();
   await page.waitForFunction(() => {
     const { room } = (window as any).__duel;
-    return room.state.players.get(room.sessionId).hp < 100;
+    return room.state.players.get(room.sessionId).hp < 150;
   }, undefined, { timeout: 40_000 });
   await page.screenshot({ path: `${SHOTS}bot-3-fight.png` });
   await page.waitForFunction(() => (window as any).__duel.room.state.phase === "roundEnd", undefined, { timeout: 30_000 });
