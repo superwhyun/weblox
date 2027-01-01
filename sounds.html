@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>WEBLOX 효과음 듣기</title>
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <main>
+      <h1>효과음 듣기</h1>
+      <p>게임과 같은 음량, 울림, 겹침 처리로 재생한다. 이어폰으로 들으면 방향까지 구분된다.</p>
+      <div class="controls">
+        <button id="all" type="button">차례로 모두 듣기</button>
+        <button id="stop" type="button">멈추기</button>
+        <fieldset>
+          <legend>누가 내는 소리인가</legend>
+          <label><input type="radio" name="who" value="me" checked /> 나</label>
+          <label><input type="radio" name="who" value="foe" /> 상대</label>
+        </fieldset>
+        <label>상대까지의 거리 <output id="metres-value"></output><input id="metres" type="range" min="2" max="50" value="12" /></label>
+        <label>상대가 있는 방향
+          <select id="side"><option value="0">앞</option><option value="-90">왼쪽</option><option value="90">오른쪽</option><option value="180">뒤</option></select>
+        </label>
+      </div>
+      <p id="now" role="status" aria-live="polite"></p>
+      <div id="groups"></div>
+    </main>
+    <script type="module" src="/src/client/audio/audition.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,13 @@
+:root { --ink: #16202c; --paper: #eef2f5; --panel: #fff; --accent: #ffc21a; color: var(--ink); background: var(--paper); font: 16px/1.5 system-ui, sans-serif; }
+main { max-width: 60rem; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+h1 { margin: 0; font-size: 2rem; }
+h2 { margin: 1.5rem 0 0.5rem; font-size: 1.1rem; }
+.controls { position: sticky; top: 0; display: flex; flex-wrap: wrap; gap: 0.75rem 1.25rem; align-items: center; padding: 0.75rem; background: var(--panel); border: 3px solid var(--ink); border-radius: 10px; }
+fieldset { margin: 0; padding: 0 0.5rem; border: 0; }
+legend { float: left; margin-right: 0.5rem; }
+button { min-height: 44px; padding: 0.4rem 0.9rem; font: inherit; font-weight: 700; color: var(--ink); background: var(--panel); border: 2px solid var(--ink); border-radius: 8px; cursor: pointer; }
+button:hover, #all { background: var(--accent); }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #1769d2; outline-offset: 2px; }
+button.playing { color: #fff; background: #c92a2a; }
+.row { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+#now { min-height: 1.5em; font-weight: 700; }

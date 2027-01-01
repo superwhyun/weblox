@@ -79,8 +79,10 @@ export class Game {
     }
     this.playMovementSounds(dt);
     hud.update(this.room.state, this.self, this.foe(), this.sim, this.room.clock.smoothedRtt());
+    const camera = this.cameraPose(dt);
+    this.deps.sound.listen(camera, camera.yaw);
     view.drawFrame(dt, {
-      camera: this.cameraPose(dt),
+      camera,
       weapon: this.sim.alive && !(isScoped(this.sim) && WEAPONS[armOf(this.sim)]!.scoped) ? this.heldWeapon() : null,
       players: this.otherPlayers(),
       grenades: [...this.room.state.grenades].map(([id, g]) => ({ id, ...this.positionOf(g), arm: g.arm, yaw: g.yaw, pitch: g.pitch })),
@@ -136,7 +138,8 @@ export class Game {
     const { sound } = this.deps;
     const sliding = s.slideTicks > 0;
     if (sliding && !this.wasSliding) { sound.slide(); }
-    if (s.reloadTicks > 0 && !this.wasReloading) { sound.reload(); }
+    if (s.reloadTicks > 0 && !this.wasReloading) { sound.reload(armOf(s)); }
+    if (s.reloadTicks === 0 && this.wasReloading) { sound.stopReload(); }
     if (s.healing > 0 && !this.wasHealing) { sound.healing(); }
     this.wasHealing = s.healing > 0;
     if (s.dashTicks > 0 && !this.wasDashing) { sound.dash(); }
@@ -186,7 +189,7 @@ export class Game {
     callbacks.listen("secondsLeft", () => { if (this.room.state.phase === "countdown") { sound.beep(false); } });
 
     this.on("shot", (m) => {
-      sound.shot(m.arm, this.volumeAt(m.from) * 0.8);
+      sound.shot(m.arm, m.from);
       view.playerAttack(m.by, m.arm);
       if (WEAPONS[m.arm]!.kind !== "gun") { return; }
       for (const to of m.to) { view.tracer({ ...m.from, y: m.from.y - 0.2 }, to); view.impact(to, "wall"); }
@@ -203,6 +206,6 @@ export class Game {
       hud.hurt(controls.yaw - bearing);
       sound.hurt();
     });
-    this.on("explosion", (m) => { view.explosion(m.at, m.radius); sound.explosion(this.volumeAt(m.at)); });
+    this.on("explosion", (m) => { view.explosion(m.at, m.radius); sound.explosion(m.at); });
   }
 }
