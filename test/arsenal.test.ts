@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { Button } from "../src/shared/buttons.ts";
 import { resolveShots } from "../src/shared/combat.ts";
-import { STAND_HEIGHT } from "../src/shared/constants.ts";
+import { MAX_HP, STAND_HEIGHT } from "../src/shared/constants.ts";
 import { launchRocket, SMOKE_RADIUS, smokeBetween, stepGrenade, stepRocket, throwGrenade, type GrenadeBody } from "../src/shared/grenade.ts";
 import { armOf, freshLoadout, isScoped, stepPlayer, type Action, type SimState } from "../src/shared/player.ts";
 import { Arm, armsFor, cleanLoadout, DEFAULT_LOADOUT, SCOPE_TICKS, Slot, SLOT_COUNT, WEAPONS, type Loadout } from "../src/shared/weapons.ts";
@@ -46,10 +46,15 @@ describe("shotgun", () => {
   test("fires once per press and is strong only up close", () => {
     expect(run(withPrimary(Arm.SHOTGUN), Button.FIRE, 120)).toHaveLength(1);
     const s = withPrimary(Arm.SHOTGUN);
-    expect(damageAt(s, Arm.SHOTGUN, 3, -0.2)).toBeGreaterThan(75);
-    expect(damageAt(s, Arm.SHOTGUN, 10, -0.06)).toBeLessThan(75);
+    expect(damageAt(s, Arm.SHOTGUN, 3, -0.2)).toBeGreaterThan(65);
+    expect(damageAt(s, Arm.SHOTGUN, 10, -0.06)).toBeLessThan(65);
     expect(damageAt(s, Arm.SHOTGUN, 20, -0.03)).toBeLessThan(30);
   });
+});
+
+test("a shotgun never kills a healthy player in one shot, even with every pellet in the head", () => {
+  const { damage, headMultiplier, pellets } = WEAPONS[Arm.SHOTGUN]!;
+  expect(Math.round(damage * headMultiplier) * pellets).toBeLessThan(MAX_HP);
 });
 
 describe("sniper rifle", () => {

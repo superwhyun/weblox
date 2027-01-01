@@ -60,8 +60,8 @@ export const WEAPONS: readonly WeaponSpec[] = [
   },
   {
     label: "산탄총", role: "코앞에서 가장 강함", slot: Slot.PRIMARY, pellets: 8, scoped: false, kind: "gun", automatic: false,
-    damage: 11, headMultiplier: 1.25, range: 40, cooldownTicks: ticks(0.85), magazine: 6, reloadTicks: ticks(2.2),
-    spread: 0.07, moveSpread: 0.006, airSpread: 0.02, kick: 0.045,
+    damage: 10, headMultiplier: 1.2, range: 40, cooldownTicks: ticks(0.95), magazine: 6, reloadTicks: ticks(2.2),
+    spread: 0.075, moveSpread: 0.006, airSpread: 0.02, kick: 0.045,
   },
   {
     label: "저격총", role: "우클릭 조준, 머리는 한 방", slot: Slot.PRIMARY, pellets: 1, scoped: true, kind: "gun", automatic: false,
