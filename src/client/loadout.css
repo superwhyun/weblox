@@ -28,3 +28,11 @@
     linear-gradient(var(--ink) 0 0) center / calc(var(--r) * 2) 2px no-repeat,
     radial-gradient(circle at center, var(--danger) 0 3px, transparent 3.5px),
     radial-gradient(circle at center, transparent calc(var(--r) - 1px), var(--ink) var(--r)); }
+
+/* Sight of every other gun. The ring shows how far the bullets of the weapon scatter. */
+.sight { --r: 25vh; position: absolute; inset: 0;
+  background: radial-gradient(circle at center, transparent calc(var(--r) - 1px), var(--ink) var(--r) calc(var(--r) + 3px), #747a8c calc(var(--r) + 4px) calc(var(--r) + 11px),
+    var(--ink) calc(var(--r) + 12px) calc(var(--r) + 15px), rgb(23 20 31 / 0.42) calc(var(--r) + 16px)); }
+.sight::before, .sight::after { content: ""; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); border-radius: 50%; }
+.sight::before { width: 6px; height: 6px; background: var(--danger); box-shadow: 0 0 0 1.5px white; }
+.sight::after { width: calc(max(var(--spread), 9px) * 2); height: calc(max(var(--spread), 9px) * 2); border: 2px solid white; box-shadow: 0 0 0 1.5px var(--ink), inset 0 0 0 1.5px var(--ink); }

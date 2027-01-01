@@ -38,6 +38,11 @@ const HABITS: Partial<Record<number, Habit>> = {
 };
 /** Keeps the bot from swapping weapons back and forth at the edge of a distance. */
 const SWAP_MARGIN = 1.5;
+/** Distances from which a dash ends within reach of the blade. */
+const DASH_MIN = 3.2;
+const DASH_MAX = 6.5;
+/** Time the bot gives a dash attack before it goes back to its guns. */
+const CHARGE_TICKS = Math.round(0.9 * TICK_RATE);
 const SMOKE_MIN = 6;
 const SMOKE_MAX = 22;
 const MEMORY_TICKS = 5 * TICK_RATE;
@@ -100,6 +105,7 @@ export class BotBrain {
   private strafe = 1;
   private strafeTicks = 0;
   private slideTicks = 0;
+  private chargeTicks = 0;
   private smokes: readonly Vec3[] = [];
 
   constructor(
@@ -113,7 +119,7 @@ export class BotBrain {
   startRound(yaw: number, foeSpawn: Vec3): void {
     Object.assign(this, {
       yaw, pitch: 0, seenTicks: 0, lostTicks: MEMORY_TICKS, lastKnown: null, goal: { x: foeSpawn.x, y: foeSpawn.y, z: foeSpawn.z },
-      waypoint: null, repathIn: 0, stuckTicks: 0, burstTicks: 0, pauseTicks: 0, slideTicks: 0,
+      waypoint: null, repathIn: 0, stuckTicks: 0, burstTicks: 0, pauseTicks: 0, slideTicks: 0, chargeTicks: 0,
     });
   }
 
@@ -155,18 +161,28 @@ export class BotBrain {
 
   private fight(self: SimState, foe: Foe): Command {
     const distance = flat(self, foe);
-    const slot = this.chooseWeapon(self, distance);
+    const slot = this.charges(self, foe, distance) ? Slot.MELEE : this.chooseWeapon(self, distance);
     const arm = loadoutOf(self)[slot]!;
     const eye = eyeOf(self);
     const target = arm === Arm.LAUNCHER ? this.rocketTarget(eye, foe, distance) : chestOf(foe);
     this.wander(foe);
     const offBy = this.turnTo(yawTo(eye, target) + this.error.yaw, pitchTo(eye, target) + this.error.pitch);
 
-    let buttons = this.dance(self, foe, distance);
+    let buttons = this.chargeTicks > 0 ? Button.FORWARD : this.dance(self, foe, distance);
+    if (this.chargeTicks > 0 && self.slot === Slot.MELEE && self.dashCooldown === 0 && offBy < 0.15) { buttons |= Button.AIM; }
     if (WEAPONS[arm]!.scoped) { buttons |= Button.AIM; }
     const ready = this.seenTicks >= this.skill.reactionTicks && offBy < 0.03 + 0.3 / Math.max(distance, 1);
     if (ready && (!WEAPONS[arm]!.scoped || isScoped(self)) && this.holdTrigger(self, slot)) { buttons |= Button.FIRE; }
     return this.command(buttons, slot);
+  }
+
+  /** With the katana in the kit, the bot now and then dashes in, on level ground only. */
+  private charges(self: SimState, foe: Foe, distance: number): boolean {
+    if (this.chargeTicks > 0) { this.chargeTicks--; return true; }
+    const possible = self.melee === Arm.KATANA && self.dashCooldown === 0 && distance > DASH_MIN && distance < DASH_MAX
+      && Math.abs(foe.y - self.y) < 0.6 && this.seenTicks >= this.skill.reactionTicks;
+    if (possible && this.chance(this.skill.slideChance * 2)) { this.chargeTicks = CHARGE_TICKS; }
+    return this.chargeTicks > 0;
   }
 
   private chooseWeapon(self: SimState, distance: number): number {

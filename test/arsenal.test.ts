@@ -1,10 +1,10 @@
 import { describe, expect, test } from "vitest";
 import { Button } from "../src/shared/buttons.ts";
 import { resolveShots } from "../src/shared/combat.ts";
-import { MAX_HP, STAND_HEIGHT } from "../src/shared/constants.ts";
+import { MAX_HP, STAND_HEIGHT, WALK_SPEED } from "../src/shared/constants.ts";
 import { launchRocket, SMOKE_RADIUS, smokeBetween, stepGrenade, stepRocket, throwGrenade, type GrenadeBody } from "../src/shared/grenade.ts";
 import { armOf, freshLoadout, isScoped, stepPlayer, type Action, type SimState } from "../src/shared/player.ts";
-import { Arm, armsFor, cleanLoadout, DEFAULT_LOADOUT, SCOPE_TICKS, Slot, SLOT_COUNT, WEAPONS, type Loadout } from "../src/shared/weapons.ts";
+import { Arm, armsFor, cleanLoadout, DASH_COOLDOWN_TICKS, DASH_TICKS, DEFAULT_LOADOUT, SCOPE_TICKS, Slot, SLOT_COUNT, WEAPONS, type Loadout } from "../src/shared/weapons.ts";
 import { command, DT, FLOOR, makeBox, makePlayer } from "./helpers.ts";
 
 const carrying = (loadout: Loadout, over: Partial<SimState> = {}) => makePlayer({ ...freshLoadout(loadout), grounded: true, ...over });
@@ -85,15 +85,29 @@ describe("sniper rifle", () => {
     expect(resolveShots(s, 0, -0.08, { ...level, seq: 1 }, target(-10), [FLOOR])[0]!.damage).toBe(80);
   });
 
-  test("reloading and switching lower the scope, and other weapons have none", () => {
+  test("reloading and switching lower the scope", () => {
     const s = withPrimary(Arm.SNIPER);
     s.primaryAmmo = 2;
     run(s, Button.AIM, SCOPE_TICKS);
     run(s, Button.AIM | Button.RELOAD, 2);
     expect(s.scopeTicks).toBe(0);
+    run(s, Button.AIM, WEAPONS[Arm.SNIPER]!.reloadTicks + SCOPE_TICKS);
+    expect(isScoped(s)).toBe(true);
+    run(s, Button.AIM, 1, Slot.MELEE);
+    expect(s.scopeTicks).toBe(0);
+  });
+
+  test("every weapon that fires has a sight, blades and grenades have none", () => {
+    for (const w of WEAPONS) { expect(w.zoom > 1, w.label).toBe(w.kind === "gun" || w.kind === "rocket"); }
+  });
+
+  test("the sight of another gun magnifies but does not change its spread", () => {
     const rifle = makePlayer();
-    run(rifle, Button.AIM, 60);
-    expect(rifle.scopeTicks).toBe(0);
+    const aimed = { ...rifle, scopeTicks: SCOPE_TICKS };
+    const end = (s: SimState) => resolveShots(s, 0, 0, { kind: "gun", arm: Arm.RIFLE, seq: 7 }, null, [FLOOR])[0]!.to;
+    run(rifle, Button.AIM, SCOPE_TICKS);
+    expect(isScoped(rifle)).toBe(true);
+    expect(end(aimed)).toEqual(end(makePlayer()));
   });
 });
 
@@ -138,6 +152,48 @@ describe("submachine gun and hammer", () => {
     const swing = (arm: number) => resolveShots(s, 0, 0, { kind: "melee", arm, seq: 1 }, target(-3.6), [FLOOR])[0]!.hit;
     expect([swing(Arm.KNIFE), swing(Arm.HAMMER)]).toEqual([false, true]);
     expect(WEAPONS[Arm.HAMMER]!.cooldownTicks).toBe(WEAPONS[Arm.KNIFE]!.cooldownTicks * 2);
+  });
+});
+
+describe("katana", () => {
+  const ready = () => carrying([Arm.RIFLE, Arm.PISTOL, Arm.KATANA, Arm.GRENADE], { slot: Slot.MELEE });
+  const speed = (s: SimState) => Math.hypot(s.vx, s.vz);
+
+  test("one right click dashes a few metres ahead and leaves no extra speed", () => {
+    const s = ready();
+    run(s, Button.AIM, DASH_TICKS + 1, Slot.MELEE);
+    expect(s.z).toBeLessThan(-4);
+    expect(s.z).toBeGreaterThan(-5);
+    expect(speed(s)).toBeLessThanOrEqual(WALK_SPEED);
+  });
+
+  test("holding the button gives one dash, and the next has to wait", () => {
+    const s = ready();
+    run(s, Button.AIM, DASH_COOLDOWN_TICKS + 30, Slot.MELEE);
+    expect(s.z).toBeGreaterThan(-6);
+    const rested = { ...s };
+    run(s, 0, 1, Slot.MELEE);
+    run(s, Button.AIM, 5, Slot.MELEE);
+    expect(s.z).toBeLessThan(rested.z - 1);
+    run(s, 0, 20, Slot.MELEE);
+    const waiting = s.z;
+    run(s, Button.AIM, 10, Slot.MELEE);
+    expect(s.z).toBeCloseTo(waiting, 1);
+  });
+
+  test("stops at a wall, can strike on the way, and needs the katana in hand", () => {
+    const wall = makeBox(-5, 0, -2, 5, 4, -1.7);
+    const s = ready();
+    let strikes = 0;
+    for (let i = 0; i < DASH_TICKS; i++) { if (stepPlayer(s, command({ buttons: Button.AIM | Button.FIRE, slot: Slot.MELEE }), DT, [FLOOR, wall])) { strikes++; } }
+    expect(s.z).toBeCloseTo(-1.3, 3);
+    expect(strikes).toBe(1);
+    const armed = carrying([Arm.RIFLE, Arm.PISTOL, Arm.KATANA, Arm.GRENADE]);
+    run(armed, Button.AIM, 10);
+    expect(armed.z).toBe(0);
+    const frozen = { ...ready(), frozen: true };
+    run(frozen, Button.AIM, 10, Slot.MELEE);
+    expect(frozen.z).toBe(0);
   });
 });
 

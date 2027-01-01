@@ -24,8 +24,8 @@ export class Sound {
   shot(arm: number, volume = 1): void {
     if (arm === Arm.RIFLE) { this.noise(0.12, 2400, 0.7 * volume); this.tone("square", 170, 60, 0.08, 0.35 * volume); }
     if (arm === Arm.PISTOL) { this.noise(0.16, 1700, 0.8 * volume); this.tone("square", 240, 50, 0.1, 0.45 * volume); }
-    if (arm === Arm.KNIFE) { this.noise(0.14, 900, 0.5 * volume); }
-    if (arm === Arm.SHOTGUN) { this.noise(0.34, 1100, 1.3 * volume); this.tone("square", 120, 36, 0.2, 0.6 * volume); this.tone("square", 300, 460, 0.05, 0.14 * volume, 0.45); }
+    if (arm === Arm.KNIFE || arm === Arm.KATANA) { this.noise(0.14, 900, 0.5 * volume); }
+    if (arm === Arm.SHOTGUN) { this.noise(0.34, 1100, 1.3 * volume); this.tone("square", 120, 36, 0.2, 0.6 * volume); this.tone("square", 300, 460, 0.05, 0.14 * volume, 0.12); }
     if (arm === Arm.SNIPER) { this.noise(0.5, 3200, 1.1 * volume); this.tone("sawtooth", 320, 40, 0.3, 0.6 * volume); }
     if (arm === Arm.LAUNCHER) { this.noise(0.55, 800, 1 * volume); this.tone("sine", 90, 240, 0.35, 0.6 * volume); }
     if (arm === Arm.SMG) { this.noise(0.07, 3000, 0.55 * volume); this.tone("square", 260, 110, 0.05, 0.25 * volume); }
@@ -38,6 +38,7 @@ export class Sound {
   hurt(): void { this.tone("sawtooth", 190, 90, 0.14, 0.5); }
   reload(): void { this.tone("square", 420, 300, 0.04, 0.2); this.tone("square", 300, 520, 0.05, 0.2, 0.18); }
   step(): void { this.noise(0.05, 380, 0.16); }
+  dash(volume = 1): void { this.noise(0.28, 1900, 0.7 * volume); this.tone("sine", 240, 620, 0.16, 0.3 * volume); }
   slide(): void { this.noise(0.4, 700, 0.35); }
   beep(high: boolean): void { this.tone("triangle", high ? 1040 : 620, high ? 1040 : 620, high ? 0.3 : 0.1, 0.5); }
 

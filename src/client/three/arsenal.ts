@@ -127,6 +127,17 @@ export function hammer(ink: number): THREE.Group {
   return w.slab("gunDark", box(25.4, 28.4, -2.8, 2.8), 5, 0.6).slab("gunYellow", box(42.6, 44.2, -2.4, 2.4), 4.4, 0.5).finish();
 }
 
+/** A long curved blade. The handle runs forward, like that of the knife. */
+export function katana(ink: number): THREE.Group {
+  const w = new Workbench(ink);
+  w.slab("steel", [[5, -1.5], [5, 1.5], [24, 2.3], [44, 4.6], [60, 8], [65, 10.6], [62, 6.4], [46, 1.8], [26, -0.9]], 1, 0.35);
+  w.slab("blue", [[6, 0.5], [24, 1.2], [44, 3.5], [58, 6.6], [44, 4.3], [24, 2], [6, 1.3]], 1.15, 0.05, { outline: 0, crease: 0.9 });
+  w.slab("gunYellow", [[3, -4], [5.2, -4], [5.2, 4], [3, 4]], 7, 0.5);
+  w.slab("gunBlack", [[3.4, 1.7], [3.4, -1.7], [-16, -1.9], [-16, 1.5]], 2.6, 0.7);
+  for (let f = -14; f < 2; f += 2.8) { w.slab("red", [[f, -2.1], [f + 1.2, -2.1], [f + 2, 1.9], [f + 0.8, 1.9]], 3, 0.15, { outline: 0.9, crease: 0 }); }
+  return w.slab("gunYellow", box(-18.4, -15.6, -2.2, 1.9), 3.2, 0.5).finish();
+}
+
 /** A can instead of an egg, so that it is never mistaken for the grenade. */
 export function smokeModel(ink: number): THREE.Group {
   const can = (radius: number, height: number, y: number) => new THREE.CylinderGeometry(radius, radius, height, 18).toNonIndexed().translate(0, y, 0);

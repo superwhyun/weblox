@@ -78,13 +78,23 @@ try {
   };
   const hpOf = (id: string) => room.state.players.get(id).hp as number;
 
-  for (const [name, arm, gap] of [["shotgun", Arm.SHOTGUN, 4], ["sniper", Arm.SNIPER, 8], ["launcher", Arm.LAUNCHER, 8], ["smg", Arm.SMG, 5], ["hammer", Arm.HAMMER, 2.6]] as const) {
+  for (const [name, arm, gap] of [["shotgun", Arm.SHOTGUN, 4], ["sniper", Arm.SNIPER, 8], ["launcher", Arm.LAUNCHER, 8], ["smg", Arm.SMG, 5], ["hammer", Arm.HAMMER, 2.6], ["rifle", Arm.RIFLE, 8], ["pistol", Arm.PISTOL, 8], ["katana", Arm.KATANA, 5.5]] as const) {
     await stage(arm, gap);
     await shoot(a, `${name}-1-held`);
-    if (arm === Arm.SNIPER) {
+    if (WEAPONS[arm]!.zoom > 1) {
       await a.mouse.down({ button: "right" });
       await a.waitForTimeout(450);
-      await shoot(a, "sniper-2-scope");
+      await shoot(a, `${name}-2-aim`);
+      check("the sight is up", await a.isVisible(WEAPONS[arm]!.scoped ? ".scope" : ".sight"));
+    }
+    if (arm === Arm.KATANA) {
+      const from = (await sim(a)).z;
+      await a.mouse.down({ button: "right" });
+      await a.waitForTimeout(90);
+      await shoot(a, "katana-2-dash");
+      await a.waitForTimeout(200);
+      const to = (await sim(a)).z;
+      check("the dash carries the player forward", from - to > 2.5, from - to);
     }
     await a.mouse.down();
     await a.waitForTimeout(arm === Arm.LAUNCHER ? 130 : 60);
@@ -99,7 +109,7 @@ try {
   }
 
   // How each weapon looks in the hands of the opponent, seen from the front left.
-  for (const arm of [Arm.SHOTGUN, Arm.SNIPER, Arm.LAUNCHER, Arm.SMG, Arm.HAMMER, Arm.SMOKE]) {
+  for (const arm of [Arm.SHOTGUN, Arm.SNIPER, Arm.LAUNCHER, Arm.SMG, Arm.HAMMER, Arm.KATANA, Arm.SMOKE]) {
     await stage(arm, 3);
     await b.evaluate(() => { (window as any).__duel.controls.yaw = Math.PI * 0.62; });
     await a.waitForTimeout(250);

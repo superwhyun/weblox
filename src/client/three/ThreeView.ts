@@ -87,6 +87,7 @@ export class ThreeView implements GameView {
   attack(arm: number): void { this.hands.fire(arm); }
   playerAttack(id: string, arm: number): void { this.avatars.get(id)?.attack(arm); }
   tracer(from: Vec3, to: Vec3): void { this.effects.tracer(from, to); }
+  damage(at: Vec3, amount: number, kind: "body" | "head" | "kill"): void { this.effects.damage(at, amount, kind); }
   explosion(at: Vec3, radius: number): void { this.effects.explosion(at, radius); }
 
   impact(at: Vec3, kind: Impact): void {
@@ -135,7 +136,7 @@ export class ThreeView implements GameView {
     this.dustIn -= dt;
     if (this.dustIn > 0) { return; }
     this.dustIn = DUST_INTERVAL;
-    for (const p of players) { if (p.sliding && p.alive) { this.effects.puff({ x: p.x, y: p.y + 0.08, z: p.z }, 0.12, 1, 0.2); } }
+    for (const p of players) { if ((p.sliding || p.dashing) && p.alive) { this.effects.puff({ x: p.x, y: p.y + 0.08, z: p.z }, 0.12, 1, 0.2); } }
   }
 
   /** Adds objects that are new in `wanted` and removes the ones that are gone. */

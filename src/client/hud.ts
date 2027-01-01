@@ -1,7 +1,8 @@
 import { MAX_HP } from "../shared/constants.ts";
 import { ammoOf, isScoped, loadoutOf, type SimState } from "../shared/player.ts";
 import type { DuelState, Player } from "../shared/schema.ts";
-import { DEFAULT_LOADOUT, Slot, WEAPONS } from "../shared/weapons.ts";
+import { TICK_RATE } from "../shared/constants.ts";
+import { Arm, DEFAULT_LOADOUT, Slot, WEAPONS } from "../shared/weapons.ts";
 
 /** Screen distance per radian near the centre, as a share of the window height, for the normal field of view. */
 const PIXELS_PER_RADIAN = 0.55;
@@ -33,7 +34,6 @@ export class Hud {
   private readonly scope = document.createElement("div");
 
   constructor() {
-    this.scope.className = "scope";
     this.scope.hidden = true;
     byId("hud").prepend(this.scope);
     this.slots = DEFAULT_LOADOUT.map(() => {
@@ -60,8 +60,10 @@ export class Hud {
     const arms = loadoutOf(sim);
     const weapon = WEAPONS[arms[sim.slot]!]!;
     const counted = weapon.kind !== "melee";
-    setText(byId("ammo"), sim.reloadTicks > 0 ? "장전" : counted ? String(ammoOf(sim, sim.slot)) : "∞");
-    setText(byId("ammo-max"), counted ? `/ ${weapon.magazine}` : "");
+    const dashes = arms[sim.slot] === Arm.KATANA;
+    const uncounted = !dashes ? "∞" : sim.dashCooldown > 0 ? (sim.dashCooldown / TICK_RATE).toFixed(1) : "돌진";
+    setText(byId("ammo"), sim.reloadTicks > 0 ? "장전" : counted ? String(ammoOf(sim, sim.slot)) : uncounted);
+    setText(byId("ammo-max"), counted ? `/ ${weapon.magazine}` : dashes ? "우클릭" : "");
     this.slots.forEach((li, i) => {
       setText(li, `${i + 1} ${WEAPONS[arms[i]!]!.label}`);
       li.classList.toggle("on", i === sim.slot);
@@ -75,6 +77,10 @@ export class Hud {
     byId("crosshair").style.setProperty("--gap", `${gap + wide}px`);
     const scoped = me.alive && isScoped(sim);
     this.scope.hidden = !scoped;
+    if (scoped) {
+      this.scope.className = weapon.scoped ? "scope" : "sight";
+      this.scope.style.setProperty("--spread", `${weapon.spread * innerHeight * PIXELS_PER_RADIAN * weapon.zoom}px`);
+    }
     byId("crosshair").style.visibility = me.alive && !scoped ? "visible" : "hidden";
 
     const [title, detail] = bannerFor(state, me, foe);
