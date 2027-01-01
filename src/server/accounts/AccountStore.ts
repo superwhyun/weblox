@@ -3,6 +3,8 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { AccountSummary, RankRow } from "../../shared/accounts.ts";
+import type { RewardNote } from "../../shared/rewards.ts";
+import { REWARD_SCHEMA, RewardLedger } from "../rewards/RewardLedger.ts";
 import { eloGain, START_RATING } from "./elo.ts";
 
 export interface Account {
@@ -24,8 +26,9 @@ export interface RankedResult {
 
 /** A key stored in the browser. Another way to sign in, such as Google, becomes another provider. */
 const DEVICE = "device";
-const SCHEMA_VERSION = 1;
-const SCHEMA = `
+/** The address of a wallet, in lower case. */
+const WALLET = "wallet";
+const FIRST_SCHEMA = `
   CREATE TABLE accounts (
     id INTEGER PRIMARY KEY,
     tag TEXT NOT NULL,
@@ -53,44 +56,67 @@ const SCHEMA = `
     played_at INTEGER NOT NULL
   ) STRICT;
 `;
+const WALLET_SCHEMA = `
+  CREATE UNIQUE INDEX one_wallet_per_account ON identities (account_id) WHERE provider = '${WALLET}';
+  ${REWARD_SCHEMA}
+`;
+/** Each step brings the database from the version before it to the next. Only ever add to the end. */
+const MIGRATIONS = [FIRST_SCHEMA, WALLET_SCHEMA];
 const COLUMNS = "a.id, a.tag, a.name, a.rating, a.wins, a.losses";
 
 /** Only the hash is stored, so a leaked database does not let anyone sign in. */
 const hash = (token: string): string => createHash("sha256").update(token).digest("hex");
 
 export class AccountStore {
+  readonly rewards: RewardLedger;
   private readonly db: DatabaseSync;
 
-  constructor(path: string) {
+  /** Without `rewardsOn`, wins are recorded but nobody is promised any coins. */
+  constructor(path: string, readonly rewardsOn = false) {
     if (path !== ":memory:") { mkdirSync(dirname(path), { recursive: true }); }
     this.db = new DatabaseSync(path);
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 2000; PRAGMA foreign_keys = ON;");
     this.migrate();
+    this.rewards = new RewardLedger(this.db);
   }
 
   close(): void { this.db.close(); }
 
   /** Makes an account and the secret key that opens it. The key cannot be read back later. */
   create(name: string): { token: string; account: Account } {
-    const token = randomBytes(32).toString("base64url");
-    const tag = randomBytes(2).toString("hex").toUpperCase();
-    const id = this.transaction(() => {
-      const { lastInsertRowid } = this.db
-        .prepare("INSERT INTO accounts (tag, name, rating, created_at) VALUES (?, ?, ?, ?)")
-        .run(tag, name, START_RATING, Date.now());
-      this.db.prepare("INSERT INTO identities (provider, subject, account_id) VALUES (?, ?, ?)")
-        .run(DEVICE, hash(token), lastInsertRowid);
-      return Number(lastInsertRowid);
+    return this.transaction(() => {
+      const id = this.insert(name);
+      return { token: this.addKey(id), account: this.require(id) };
     });
-    return { token, account: this.require(id) };
   }
 
   findByToken(token: unknown): Account | null {
-    if (typeof token !== "string" || token === "") { return null; }
-    const row = this.db.prepare(`
-      SELECT ${COLUMNS} FROM accounts a JOIN identities i ON i.account_id = a.id
-      WHERE i.provider = ? AND i.subject = ?`).get(DEVICE, hash(token));
-    return (row as unknown as Account | undefined) ?? null;
+    return typeof token === "string" && token !== "" ? this.findBy(DEVICE, hash(token)) : null;
+  }
+
+  /**
+   * Opens the account of a wallet whose owner has just proved it is theirs. A new wallet joins the account
+   * that `token` opens, which keeps its points, unless that one already has another wallet.
+   */
+  openWallet(wallet: string, token: string, name: string): { token: string; account: Account } {
+    return this.transaction(() => {
+      const current = this.findByToken(token);
+      const owner = this.findBy(WALLET, wallet);
+      const canJoin = current !== null && this.walletOf(current.id) === null;
+      const id = owner?.id ?? (canJoin ? current.id : this.insert(name));
+      if (!owner) { this.addIdentity(WALLET, wallet, id); }
+      return { token: current?.id === id ? token : this.addKey(id), account: this.require(id) };
+    });
+  }
+
+  walletOf(id: number): string | null {
+    const row = this.db.prepare("SELECT subject FROM identities WHERE provider = ? AND account_id = ?").get(WALLET, id);
+    return (row as { subject: string } | undefined)?.subject ?? null;
+  }
+
+  /** The key stops working. Other keys of the same account do not. */
+  revoke(token: string): void {
+    this.db.prepare("DELETE FROM identities WHERE provider = ? AND subject = ?").run(DEVICE, hash(token));
   }
 
   rename(id: number, name: string): Account {
@@ -98,18 +124,21 @@ export class AccountStore {
     return this.require(id);
   }
 
-  /** Saves the match and moves the points. Returns both accounts as they are afterwards. */
-  record(result: RankedResult): { points: number; winner: Account; loser: Account } {
+  /** Saves the match, moves the points, and notes what the winner has earned. Returns both accounts as they are afterwards. */
+  record(result: RankedResult, now = Date.now()): { points: number; winner: Account; loser: Account; reward?: RewardNote } {
     if (result.winnerId === result.loserId) { throw new Error("an account cannot play a ranked match against itself"); }
     return this.transaction(() => {
       const points = eloGain(this.require(result.winnerId).rating, this.require(result.loserId).rating);
       this.db.prepare("UPDATE accounts SET rating = rating + ?, wins = wins + 1 WHERE id = ?").run(points, result.winnerId);
       this.db.prepare("UPDATE accounts SET rating = rating - ?, losses = losses + 1 WHERE id = ?").run(points, result.loserId);
-      this.db.prepare(`
+      const { lastInsertRowid } = this.db.prepare(`
         INSERT INTO matches (winner_id, loser_id, winner_score, loser_score, forfeit, points, played_at)
         VALUES (?, ?, ?, ?, ?, ?, ?)`)
-        .run(result.winnerId, result.loserId, result.winnerScore, result.loserScore, Number(result.forfeit), points, Date.now());
-      return { points, winner: this.require(result.winnerId), loser: this.require(result.loserId) };
+        .run(result.winnerId, result.loserId, result.winnerScore, result.loserScore, Number(result.forfeit), points, now);
+      const saved = { points, winner: this.require(result.winnerId), loser: this.require(result.loserId) };
+      if (!this.rewardsOn) { return saved; }
+      const wallet = this.walletOf(result.winnerId);
+      return { ...saved, reward: this.rewards.grant({ ...result, matchId: Number(lastInsertRowid), wallet }, now) };
     });
   }
 
@@ -130,6 +159,31 @@ export class AccountStore {
     return { ...account, rank: above + 1 };
   }
 
+  private insert(name: string): number {
+    const tag = randomBytes(2).toString("hex").toUpperCase();
+    const { lastInsertRowid } = this.db
+      .prepare("INSERT INTO accounts (tag, name, rating, created_at) VALUES (?, ?, ?, ?)")
+      .run(tag, name, START_RATING, Date.now());
+    return Number(lastInsertRowid);
+  }
+
+  private addKey(id: number): string {
+    const token = randomBytes(32).toString("base64url");
+    this.addIdentity(DEVICE, hash(token), id);
+    return token;
+  }
+
+  private addIdentity(provider: string, subject: string, id: number): void {
+    this.db.prepare("INSERT INTO identities (provider, subject, account_id) VALUES (?, ?, ?)").run(provider, subject, id);
+  }
+
+  private findBy(provider: string, subject: string): Account | null {
+    const row = this.db.prepare(`
+      SELECT ${COLUMNS} FROM accounts a JOIN identities i ON i.account_id = a.id
+      WHERE i.provider = ? AND i.subject = ?`).get(provider, subject);
+    return (row as unknown as Account | undefined) ?? null;
+  }
+
   private require(id: number): Account {
     const row = this.db.prepare(`SELECT ${COLUMNS} FROM accounts a WHERE a.id = ?`).get(id);
     if (!row) { throw new Error(`no account with id ${id}`); }
@@ -138,11 +192,11 @@ export class AccountStore {
 
   private migrate(): void {
     const { user_version: version } = this.db.prepare("PRAGMA user_version").get() as { user_version: number };
-    if (version > SCHEMA_VERSION) { throw new Error(`the database is from a newer version (${version})`); }
-    if (version === SCHEMA_VERSION) { return; }
+    if (version > MIGRATIONS.length) { throw new Error(`the database is from a newer version (${version})`); }
+    if (version === MIGRATIONS.length) { return; }
     this.transaction(() => {
-      this.db.exec(SCHEMA);
-      this.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+      for (const step of MIGRATIONS.slice(version)) { this.db.exec(step); }
+      this.db.exec(`PRAGMA user_version = ${MIGRATIONS.length}`);
     });
   }
 

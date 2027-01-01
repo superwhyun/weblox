@@ -19,6 +19,7 @@
     "test:e2e:leave": "tsx e2e/leave.ts",
     "test:e2e:arsenal": "tsx e2e/arsenal.ts",
     "test:e2e:ranking": "tsx e2e/ranking.ts",
+    "test:e2e:wallet": "tsx e2e/wallet.ts",
     "test:e2e:sounds": "tsx e2e/sounds.ts"
   },
   "dependencies": {
@@ -26,9 +27,11 @@
     "@colyseus/sdk": "^0.18.11",
     "@colyseus/tools": "^0.18.12",
     "@fontsource/black-han-sans": "^6.0.1",
+    "@metanomic/game-sdk": "file:vendor/metanomic-game-sdk-0.1.0.tgz",
     "colyseus": "^0.18.13",
     "express": "^5.3.0",
-    "three": "^0.188.0"
+    "three": "^0.188.0",
+    "viem": "^2.58.19"
   },
   "devDependencies": {
     "@colyseus/testing": "^0.18.6",

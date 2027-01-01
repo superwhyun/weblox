@@ -33,7 +33,7 @@ export class RankedSeats {
         winnerScore: scores[won.team], loserScore: scores[lost.team], forfeit,
       });
       return new Map<string, RatingMessage>([
-        [won.sessionId, { ranked: true, rating: saved.winner.rating, delta: saved.points }],
+        [won.sessionId, { ranked: true, rating: saved.winner.rating, delta: saved.points, reward: saved.reward }],
         [lost.sessionId, { ranked: true, rating: saved.loser.rating, delta: -saved.points }],
       ]);
     } catch (error) {

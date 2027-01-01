@@ -58,6 +58,36 @@ npm start
 - 첫 라운드가 시작된 뒤에 나가면 패배로 기록한다. 끊긴 연결은 20초 동안 기다린다.
 - 같은 브라우저의 탭 두 개는 같은 계정이므로 반영하지 않는다. 혼자 시험하려면 한쪽을 시크릿 창으로 연다.
 
+## 월렛 로그인과 보상
+
+월렛 없이도 전처럼 이름만으로 한다. 보상을 받으려면 첫 화면에서 MetaMask 같은 월렛으로 로그인한다. 거래 없이 서명만 한다.
+
+- 처음 쓰는 월렛은 지금 이름의 계정에 연결되어 점수와 전적이 그대로 이어진다.
+- 이미 다른 계정에 연결된 월렛이면 그 계정이 열린다. 로그아웃하면 원래 계정으로 돌아온다.
+- 일반 개인키 월렛만 지원한다. 스마트 계약 월렛은 지원하지 않는다.
+
+보상은 [Metanomic](https://github.com/superwhyun/metanomics)을 통해 CGC로 지급한다. 2인 대전에서 이기면 1 CGC를 주며, 하루 3번, 같은 상대는 하루 1번까지이다.
+상대가 나가서 이긴 경기는 3라운드 이상 이겼을 때만 인정한다. 서버 전체는 하루 50 CGC까지이다. 하루는 한국 시각 자정에 바뀐다.
+숫자는 `src/shared/rewards.ts`의 `REWARD_RULES`에 있다. 한 사람이 계정을 여러 개 만드는 것은 막지 못하며, 한도가 손실을 제한한다.
+
+### 서버 설정
+
+`.env.example`을 `.env`로 복사해 채우고 서버를 다시 시작한다. `.env`는 git에 올라가지 않는다.
+
+| 변수 | 내용 |
+| --- | --- |
+| `METANOMIC_GAME_ID`, `METANOMIC_GAME_KEY` | 운영자 화면의 "게임 서버 연결"에서 받는다. 둘 다 없으면 월렛 로그인만 되고 보상은 쌓이지 않는다 |
+| `WEBLOX_ORIGIN` | 플레이어가 접속하는 주소. `localhost`가 아니면 반드시 넣는다. 여러 개는 쉼표로 나눈다 |
+| `METANOMIC_API_URL` | 생략하면 `https://metanomics.metaverse-standards.kr/v1` |
+| `METANOMIC_CHAIN_ID` | 생략하면 Ronin Saigon 테스트넷인 202601 |
+
+보상은 경기 기록과 함께 저장한 뒤 15초마다 보낸다. 서버가 꺼지거나 응답을 잃어도 같은 번호로 다시 보내므로 두 번 지급되지 않는다.
+예산이 부족하면 대기하다가 채워진 뒤에 나간다. 테스트넷에서는 "지급 완료"까지 20~30분 걸릴 수 있다.
+
+`vendor/`의 SDK는 metanomics 저장소의 `780f21d`에서 만들었다. npm에 공개되면 그것으로 바꾼다.
+
+## 전적 저장
+
 전적은 `data/weblox.sqlite`에 저장한다. 위치는 환경 변수 `WEBLOX_DB`로 바꾼다.
 Node에 내장된 SQLite를 쓰므로 따로 설치할 것이 없고 Node 22.13 이상이 필요하다.
 실행 중에는 최근 기록이 `-wal` 파일에 있을 수 있으므로, 백업할 때는 서버를 끄고 `data` 폴더를 통째로 복사한다.
@@ -73,6 +103,7 @@ Node에 내장된 SQLite를 쓰므로 따로 설치할 것이 없고 Node 22.13 
 | `npm run test:e2e:bot` | Chrome에서 AI 대결 시작, 일시 정지, 한 라운드 진행 |
 | `npm run test:e2e:leave` | 대기 중, 경기 중, 경기 후, AI 대결에서 나가기와 빈 방 정리 확인 |
 | `npm run test:e2e:ranking` | Chrome에서 계정 두 개로 대전하고 점수와 순위표 확인 |
+| `npm run test:e2e:wallet` | Chrome에서 월렛 로그인, 승리 보상, 로그아웃 확인. 월렛과 보상 서버는 모의 |
 
 ## 효과음
 
@@ -88,7 +119,9 @@ Node에 내장된 SQLite를 쓰므로 따로 설치할 것이 없고 Node 22.13 
 - `src/server`: Colyseus 방. 입력을 검증하고 명중과 승패를 판정한다.
 - `src/server/bot`: AI 상대. 사람과 같은 입력만 만들어 내므로 이동, 탄약, 재장전 규칙이 똑같이 적용된다.
 - `src/server/accounts`: 계정, 점수, 순위. 다른 로그인 방식은 `identities` 표에 종류를 추가해 같은 계정에 연결한다.
+- `src/server/rewards`: 보상 장부와 지급. 장부에 먼저 적고 나서 Metanomic에 요청한다.
 - `src/client`: 조작, 소리, 화면 정보. 자기 이동만 미리 계산하고 판정은 서버에 맡긴다.
+- `src/client/wallet`: 월렛 찾기, 서명, 보상 내역.
 - `src/client/audio`: 녹음 재생. `cues.ts`는 소리 목록과 음량, `Mixer.ts`는 거리, 방향, 울림, 겹침 처리.
 - `src/client/three`: Three.js를 쓰는 유일한 폴더. `src/client/view.ts`의 `GameView`를 구현한다. 모델과 그림은 모두 코드로 만든다.
   - `toon.ts`, `InkBatch.ts`: 네 단계 음영과 잉크 외곽선. 같은 재질은 한 번에 그리도록 합친다.

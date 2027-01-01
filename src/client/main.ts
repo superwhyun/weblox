@@ -14,6 +14,7 @@ import { enter, enterBotGame, forgetSeat, inviteLink, invitedRoom, resumeSeat, t
 import { Sound } from "./sound.ts";
 import { ThreeView } from "./three/ThreeView.ts";
 import type { GameView } from "./view.ts";
+import { WalletPanel } from "./wallet/WalletPanel.ts";
 
 const NAME_KEY = "weblox.name";
 const NO_SERVER = "서버에 연결할 수 없다.";
@@ -27,7 +28,12 @@ const controls = new Controls(canvas);
 const sound = new Sound();
 const hud = new Hud();
 const loadout = new LoadoutPanel(byId("menu"), (slot, choice) => (slot === ARMOR_SLOT ? view.armorPicture(choice) : view.picture(choice)));
-const ranking = new RankingPanel(byId("menu"), byId("hud"));
+const ranking = new RankingPanel(byId("menu"), byId("hud"), () => void wallet.refresh());
+const wallet = new WalletPanel(byId("status"), () => byId<HTMLInputElement>("name").value, (account) => {
+  // Starting a game renames the account to what this field says, so it has to show the right name.
+  if (account) { byId<HTMLInputElement>("name").value = account.name; localStorage.setItem(NAME_KEY, account.name); }
+  void ranking.refresh();
+});
 let game: Game | null = null;
 
 const setStatus = (text: string): void => { byId("status").textContent = text; };
@@ -210,6 +216,7 @@ function setUpMenu(): void {
 
 setUpMenu();
 void ranking.refresh();
+void wallet.refresh();
 resumeSeat().then((room) => room && start(room)).catch((error) => {
   console.error(error);
   setStatus("이전 경기로 돌아가지 못했다.");
