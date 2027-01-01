@@ -1,0 +1,41 @@
+{
+  "private": true,
+  "name": "weblox",
+  "version": "0.1.0",
+  "description": "Browser 1v1 FPS duel built on Colyseus and Three.js",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build --app",
+    "start": "node dist/server/server.mjs",
+    "typecheck": "tsc",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:e2e": "tsx e2e/duel.ts",
+    "test:e2e:bot": "tsx e2e/bot.ts"
+  },
+  "dependencies": {
+    "@colyseus/schema": "^5.0.53",
+    "@colyseus/sdk": "^0.18.11",
+    "@colyseus/tools": "^0.18.12",
+    "@fontsource/black-han-sans": "^6.0.1",
+    "colyseus": "^0.18.13",
+    "express": "^5.3.0",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@colyseus/testing": "^0.18.6",
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.20.8",
+    "@types/three": "^0.188.0",
+    "@vitest/coverage-v8": "^5.1.2",
+    "playwright-core": "^1.66.1",
+    "tsx": "^4.23.18",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,242 @@
+import { boot, type ColyseusTestServer } from "@colyseus/testing";
+import type { Room as SdkRoom } from "@colyseus/sdk";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import appConfig from "../src/server/app.config.ts";
+import type { DuelRoom } from "../src/server/DuelRoom.ts";
+import { advanceMatch, startMatch } from "../src/shared/match.ts";
+import { Button } from "../src/shared/buttons.ts";
+import { ROOM_NAME, WALK_SPEED } from "../src/shared/constants.ts";
+import type { PlayerInput } from "../src/shared/schema.ts";
+import { Slot } from "../src/shared/weapons.ts";
+
+let colyseus: ColyseusTestServer<any>;
+beforeAll(async () => { colyseus = await boot(appConfig as any, 2599); });
+afterAll(async () => { await colyseus.shutdown(); });
+beforeEach(async () => { await colyseus.cleanup(); });
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function until(what: string, check: () => boolean, ms = 8000) {
+  const end = Date.now() + ms;
+  while (!check()) { if (Date.now() > end) { throw new Error(`timed out: ${what}`); } await sleep(10); }
+}
+
+async function setup(players = 2) {
+  const room = (await colyseus.createRoom(ROOM_NAME, {})) as unknown as DuelRoom;
+  const clients: SdkRoom<any, any>[] = [];
+  for (let i = 0; i < players; i++) {
+    const c = await colyseus.connectTo(room as any, { name: `P${i}` });
+    c.reconnection.minUptime = 0;
+    for (const type of ["shot", "hit", "hurt", "explosion"]) { c.onMessage(type, () => {}); }
+    clients.push(c);
+  }
+  return { room, clients, player: (i: number) => room.state.players.get(clients[i]!.sessionId)! };
+}
+type Ctx = Awaited<ReturnType<typeof setup>>;
+
+function send(ctx: Ctx, i: number, data: Partial<PlayerInput>, times = 1) {
+  const input = ctx.clients[i]!.input<PlayerInput>({ mode: "reliable" });
+  Object.assign(input.data, { buttons: 0, yaw: 0, pitch: 0, slot: 0 }, data);
+  for (let n = 0; n < times; n++) { input.send(); }
+}
+
+/** Skips the countdown and stands the players face to face in the open. */
+async function goLive(ctx: Ctx) {
+  await until("countdown", () => ctx.room.state.phase === "countdown");
+  (ctx.room as any).match = { ...(ctx.room as any).match, ticksLeft: 1 };
+  await until("live", () => ctx.room.state.phase === "live");
+  ctx.player(0).assign({ x: -19, y: 0, z: 4 });
+  ctx.player(1).assign({ x: -19, y: 0, z: -4 });
+  await sleep(120);
+}
+
+describe("DuelRoom", () => {
+  test("is invite-only, seats two, and starts when both are in", async () => {
+    const ctx = await setup(1);
+    expect(ctx.room.state.phase).toBe("waiting");
+    await expect(colyseus.sdk.join(ROOM_NAME)).rejects.toThrow();
+    await colyseus.connectTo(ctx.room as never);
+    await until("countdown", () => ctx.room.state.phase === "countdown");
+    await expect(colyseus.sdk.joinById(ctx.room.roomId)).rejects.toThrow();
+    expect(ctx.player(0).frozen).toBe(true);
+    expect([...ctx.room.state.players.values()].map((p) => p.team).sort()).toEqual([0, 1]);
+  });
+
+  test("flooding inputs does not make a player faster", async () => {
+    const ctx = await setup(1);
+    await sleep(100);
+    const startZ = ctx.player(0).z;
+    const began = Date.now();
+    for (let i = 0; i < 6; i++) { send(ctx, 0, { buttons: Button.FORWARD }, 30); await sleep(50); }
+    await sleep(50);
+    const seconds = (Date.now() - began) / 1000;
+    const moved = startZ - ctx.player(0).z;
+    expect(moved).toBeGreaterThan(0.5);
+    expect(moved).toBeLessThan(WALK_SPEED * (seconds + 0.35));
+  });
+
+  test("bad input values are made safe", async () => {
+    const ctx = await setup(1);
+    send(ctx, 0, { yaw: NaN, pitch: 99, slot: 200, buttons: Button.FORWARD }, 3);
+    await sleep(150);
+    const p = ctx.player(0);
+    expect(Number.isFinite(p.x) && Number.isFinite(p.z)).toBe(true);
+    expect(p.pitch).toBeLessThan(Math.PI / 2);
+    expect(p.slot).toBe(Slot.GRENADE);
+  });
+
+  test("a hit costs HP, a kill wins the round", async () => {
+    const ctx = await setup();
+    await goLive(ctx);
+    const hits: any[] = [];
+    ctx.clients[0]!.onMessage("hit", (m: any) => hits.push(m));
+    send(ctx, 0, { buttons: Button.FIRE, pitch: -0.1 });
+    await until("damage", () => ctx.player(1).hp === 83);
+    ctx.player(1).hp = 5;
+    await sleep(150);
+    send(ctx, 0, { pitch: -0.1 }, 8);
+    send(ctx, 0, { buttons: Button.FIRE, pitch: -0.1 });
+    await until("round end", () => ctx.room.state.phase === "roundEnd");
+    expect(ctx.player(1).alive).toBe(false);
+    expect([ctx.room.state.score0, ctx.room.state.score1]).toEqual([1, 0]);
+    await until("hit messages", () => hits.length === 2);
+    expect(hits[1].killed).toBe(true);
+  });
+
+  test("shots hit where the shooter saw the target, not where it is now", async () => {
+    const ctx = await setup();
+    await goLive(ctx);
+    const view = (ctx.room as any).rewind;
+    const original = view.lastSeenBy.bind(view);
+    // Pretend the shooter is looking 150 ms into the past, before the target dodged.
+    view.lastSeenBy = () => view.at((ctx.room as any).clock.elapsedTime - 150);
+    ctx.player(1).x = -15;
+    await sleep(60);
+    send(ctx, 0, { buttons: Button.FIRE, pitch: -0.1 });
+    await until("rewound hit", () => ctx.player(1).hp < 100, 1500);
+    view.lastSeenBy = original;
+  });
+
+  test("a grenade flies, explodes, and hurts", async () => {
+    const ctx = await setup();
+    await goLive(ctx);
+    send(ctx, 0, { slot: Slot.GRENADE }, 15);
+    await sleep(50);
+    send(ctx, 0, { slot: Slot.GRENADE, buttons: Button.FIRE, pitch: -0.5 });
+    await until("grenade", () => ctx.room.state.grenades.size === 1);
+    await until("explosion", () => ctx.room.state.grenades.size === 0);
+    expect(ctx.player(1).hp).toBeLessThan(100);
+  });
+
+  test("leaving hands the match over, then the room reopens", async () => {
+    const ctx = await setup();
+    await goLive(ctx);
+    await ctx.clients[1]!.leave();
+    await until("forfeit", () => ctx.room.state.phase === "matchEnd");
+    expect(ctx.room.state).toMatchObject({ winner: ctx.player(0).team, forfeit: true });
+    (ctx.room as any).match = { ...(ctx.room as any).match, ticksLeft: 1 };
+    await until("waiting", () => ctx.room.state.phase === "waiting");
+  });
+
+  test("a rematch needs both votes", async () => {
+    const ctx = await setup();
+    await goLive(ctx);
+    (ctx.room as any).setMatch({ ...(ctx.room as any).match, phase: "matchEnd", scores: [5, 2], winner: 0 });
+    ctx.clients[0]!.send("rematch");
+    await until("vote", () => ctx.player(0).rematch);
+    expect(ctx.room.state.phase).toBe("matchEnd");
+    ctx.clients[1]!.send("rematch");
+    await until("restart", () => ctx.room.state.phase === "countdown");
+    expect([ctx.room.state.score0, ctx.room.state.round]).toEqual([0, 1]);
+  });
+
+  test("a dropped player keeps the seat", async () => {
+    const ctx = await setup();
+    await goLive(ctx);
+    const id = ctx.clients[1]!.sessionId;
+    (ctx.clients[1] as any).connection.close(4010);
+    await until("drop", () => ctx.room.state.players.get(id)?.connected === false);
+    await until("return", () => ctx.room.state.players.get(id)?.connected === true);
+    expect(ctx.room.state.phase).toBe("live");
+  });
+
+  test("against the computer: waits for the player, fights, and accepts a rematch", async () => {
+    const client = await colyseus.sdk.create(ROOM_NAME, { name: "P", bot: "hard" });
+    for (const type of ["shot", "hit", "hurt", "explosion"]) { client.onMessage(type, () => {}); }
+    const room = colyseus.getRoomById(client.roomId) as unknown as DuelRoom;
+    const bot = room.state.players.get("bot")!;
+    const me = room.state.players.get(client.sessionId)!;
+    expect(bot.name).toBe("AI 어려움");
+    expect([bot.team, me.team]).toEqual([0, 1]);
+
+    await sleep(150);
+    expect(room.state.phase).toBe("waiting");
+    client.send("pause", false);
+    await until("countdown", () => room.state.phase === "countdown");
+    (room as any).match = { ...(room as any).match, ticksLeft: 1 };
+    await until("live", () => room.state.phase === "live");
+    bot.assign({ x: -19, y: 0, z: 4 });
+    me.assign({ x: -19, y: 0, z: -4 });
+
+    client.send("pause", true);
+    await sleep(100);
+    const frozenAt = [bot.x, bot.z, me.hp];
+    await sleep(300);
+    expect([bot.x, bot.z, me.hp]).toEqual(frozenAt);
+
+    client.send("pause", false);
+    (room as any).brain.hear(me);
+    await until("the bot kills an idle player", () => room.state.phase === "roundEnd");
+    expect(me.alive).toBe(false);
+    expect(room.state.score0).toBe(1);
+
+    (room as any).setMatch({ ...(room as any).match, phase: "matchEnd", scores: [5, 2], winner: 0 });
+    client.send("rematch");
+    await until("restart", () => room.state.phase === "countdown");
+  });
+
+  test("minutes of jumping, shooting, and getting hit never break the bot", async () => {
+    const client = await colyseus.sdk.create(ROOM_NAME, { name: "P", bot: "hard" });
+    for (const type of ["shot", "hit", "hurt", "explosion"]) { client.onMessage(type, () => {}); }
+    const room = colyseus.getRoomById(client.roomId) as any;
+    const me = room.state.players.get(client.sessionId)!;
+    const bot = room.state.players.get("bot")!;
+    let seed = 11;
+    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    const seen = { hurtMe: 0, hurtBot: 0, unreachable: 0, unreachableInAir: 0 };
+    const hear = room.brain.hear.bind(room.brain);
+    room.brain.hear = (at: any) => {
+      const end = room.brain.nav.findPath(bot, at).at(-1);
+      if (Math.hypot(end.x - at.x, end.z - at.z) > 0.8) { seen.unreachable++; if (!me.grounded) { seen.unreachableInAir++; } }
+      hear(at);
+    };
+    // The room stays paused, so its own timer leaves the match alone while this loop plays it.
+    let buttons = 0;
+    for (let tick = 0; tick < 60 * 60 * 5; tick++) {
+      if (tick % 15 === 0) { buttons = Math.floor(random() * 64) | Button.FORWARD | (random() < 0.5 ? Button.JUMP : 0); }
+      const before = [me.hp, bot.hp];
+      const yaw = Math.atan2(-(bot.x - me.x), -(bot.z - me.z)) + (random() - 0.5) * 0.1;
+      room.act(client.sessionId, me, { buttons: buttons | (tick % 90 < 20 ? Button.FIRE : 0), yaw, pitch: 0, slot: 0 }, 1 / 60);
+      room.stepBot(1 / 60);
+      room.stepGrenades(1 / 60);
+      room.applyHits();
+      // Regression: hearing a shot once turned the bot's position into NaN.
+      if (![bot.x, bot.y, bot.z, bot.yaw, bot.pitch].every(Number.isFinite)) { throw new Error(`bot is nowhere at tick ${tick}`); }
+      if (me.hp < before[0]!) { seen.hurtMe++; }
+      if (bot.hp < before[1]!) { seen.hurtBot++; }
+      room.setMatch(advanceMatch(room.match, room.seats()));
+      if (room.match.phase === "matchEnd") { room.setMatch(startMatch()); }
+    }
+    expect(seen.hurtMe).toBeGreaterThan(20);
+    expect(seen.hurtBot).toBeGreaterThan(5);
+    expect(seen.unreachable).toBeGreaterThan(0);
+  });
+
+  test("an unknown difficulty gives a normal room, and people cannot pause each other", async () => {
+    const ctx = await setup();
+    expect(ctx.room.state.players.has("bot")).toBe(false);
+    ctx.clients[0]!.send("pause", true);
+    await until("countdown", () => ctx.room.state.phase === "countdown");
+    await sleep(100);
+    expect((ctx.room as any).paused).toBe(false);
+  });
+});

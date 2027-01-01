@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>WEBLOX 듀얼</title>
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+
+    <section id="hud" hidden aria-label="경기 정보">
+      <header class="score">
+        <span class="side me"><b id="name-me"></b><i id="score-me">0</i></span>
+        <span id="timer" class="timer">--</span>
+        <span class="side foe"><i id="score-foe">0</i><b id="name-foe"></b></span>
+      </header>
+      <div id="crosshair" class="crosshair"><i></i><i></i><i></i><i></i></div>
+      <div id="hitmark" class="hitmark"></div>
+      <div id="hurt" class="hurt"></div>
+      <div id="hurt-dir" class="hurt-dir"></div>
+      <div id="banner" class="banner" role="status" aria-live="polite"><strong></strong><span></span></div>
+      <div class="health"><span id="hp">100</span><div class="bar"><div id="hp-bar"></div></div></div>
+      <div class="arms">
+        <div class="ammo"><span id="ammo"></span><small id="ammo-max"></small></div>
+        <ol id="slots"></ol>
+      </div>
+      <p id="net" class="net"></p>
+    </section>
+
+    <main id="menu">
+      <div class="card">
+        <p class="eyebrow">1대1 · 5라운드 선취</p>
+        <h1>WEBLOX<br /><em>듀얼</em></h1>
+
+        <form id="join-form">
+          <label for="name">이름</label>
+          <input id="name" maxlength="12" autocomplete="nickname" placeholder="플레이어" />
+          <button id="join" type="submit">방 만들기</button>
+          <fieldset id="solo">
+            <legend>AI와 대결</legend>
+          </fieldset>
+        </form>
+
+        <div id="pause" hidden>
+          <div id="invite">
+            <label for="link">초대 링크</label>
+            <div class="row">
+              <input id="link" readonly />
+              <button id="copy" type="button" class="quiet">복사</button>
+            </div>
+            <p>상대가 이 링크로 들어오면 바로 시작한다.</p>
+          </div>
+          <button id="resume" type="button">화면 잠그고 플레이</button>
+          <button id="rematch" type="button" hidden>재대결</button>
+          <label for="sens">마우스 감도 <output id="sens-value"></output></label>
+          <input id="sens" type="range" min="0.2" max="3" step="0.05" />
+        </div>
+
+        <p id="status" role="alert"></p>
+        <dl class="keys">
+          <div><dt>WASD</dt><dd>이동</dd></div>
+          <div><dt>Space</dt><dd>점프</dd></div>
+          <div><dt>Shift / C</dt><dd>슬라이딩, 앉기</dd></div>
+          <div><dt>1 2 3 4</dt><dd>무기 (휠 가능)</dd></div>
+          <div><dt>왼쪽 클릭</dt><dd>공격</dd></div>
+          <div><dt>R</dt><dd>재장전</dd></div>
+        </dl>
+      </div>
+    </main>
+    <script type="module" src="/src/client/main.ts"></script>
+  </body>
+</html>

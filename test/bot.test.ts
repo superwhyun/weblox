@@ -1,0 +1,151 @@
+import { describe, expect, test } from "vitest";
+import { ARENA, ARENA_HALF_X, ARENA_HALF_Z, SPAWNS } from "../src/shared/arena.ts";
+import { Button, has } from "../src/shared/buttons.ts";
+import { resolveShot } from "../src/shared/combat.ts";
+import { overlapsAny } from "../src/shared/collision.ts";
+import { MAX_HP, PLAYER_HALF_WIDTH, STAND_HEIGHT } from "../src/shared/constants.ts";
+import { stepPlayer, type SimState } from "../src/shared/player.ts";
+import { Slot } from "../src/shared/weapons.ts";
+import { BotBrain, PATROL } from "../src/server/bot/BotBrain.ts";
+import { NavGrid } from "../src/server/bot/NavGrid.ts";
+import { SKILLS } from "../src/server/bot/skills.ts";
+import type { BotLevel } from "../src/shared/bots.ts";
+import { DT, makePlayer } from "./helpers.ts";
+
+const nav = new NavGrid(ARENA, ARENA_HALF_X, ARENA_HALF_Z);
+const seeded = (seed: number) => () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+const brainFor = (level: BotLevel, seed = 5) => new BotBrain(SKILLS[level], nav, ARENA, seeded(seed));
+
+/** One round between two bots with the real movement and weapon rules. Grenades deal no damage here. */
+function duel(levels: [BotLevel, BotLevel], seed: number) {
+  const bodies = [0, 1].map((i) => makePlayer({ ...SPAWNS[i as 0 | 1] })) as [SimState, SimState];
+  const hp = [MAX_HP, MAX_HP];
+  const brains = levels.map((l, i) => {
+    const b = brainFor(l, seed * 2 + i + 1);
+    b.startRound(SPAWNS[i as 0 | 1].yaw, SPAWNS[(1 - i) as 0 | 1]);
+    return b;
+  });
+  for (let tick = 0; tick < 90 * 60; tick++) {
+    for (const i of [0, 1] as const) {
+      const foe = bodies[(1 - i) as 0 | 1];
+      const cmd = brains[i]!.think(bodies[i], foe);
+      const action = stepPlayer(bodies[i], cmd, DT, ARENA);
+      if (!action || action.kind === "grenade") { continue; }
+      brains[1 - i]!.hear(bodies[i]);
+      hp[1 - i]! -= resolveShot(bodies[i], cmd.yaw, cmd.pitch, action, foe, ARENA).damage;
+    }
+    if (hp[0]! <= 0 || hp[1]! <= 0) { return { winner: hp[0]! > hp[1]! ? 0 : 1, seconds: tick / 60 }; }
+  }
+  return { winner: -1, seconds: 90 };
+}
+
+describe("finding a way", () => {
+  test("every patrol point can be reached from both spawns and back", () => {
+    for (const from of SPAWNS) {
+      for (const to of PATROL) {
+        const path = nav.findPath(from, to);
+        expect(path, `${from.x} to ${to.x},${to.z}`).not.toBeNull();
+        expect(path!.at(-1)!.y).toBeCloseTo(to.y, 5);
+        expect(nav.findPath(to, from)).not.toBeNull();
+      }
+    }
+  });
+
+  // Regression: a player shooting from on top of a crate used to crash the bot.
+  test.each([
+    ["a crate", { x: -8.6, y: 1.2, z: -5.6 }], ["a cover wall", { x: -14.5, y: 3, z: 0 }],
+    ["the crate on the ledge", { x: 3, y: 3.6, z: 11.6 }],
+  ])("a shot heard from on top of %s brings the bot close to it", (_name, at) => {
+    const body = makePlayer({ ...SPAWNS[1] });
+    const brain = brainFor("normal");
+    brain.startRound(SPAWNS[1].yaw, SPAWNS[0]);
+    brain.hear(at);
+    let closest = Infinity;
+    for (let i = 0; i < 600; i++) {
+      stepPlayer(body, brain.think(body, null), DT, ARENA);
+      closest = Math.min(closest, Math.hypot(body.x - at.x, body.z - at.z));
+    }
+    expect(closest).toBeLessThan(3);
+  });
+
+  test("there is a route toward every place a player can stand, and from it", () => {
+    for (let x = -21.5; x <= 21.5; x += 0.5) {
+      for (let z = -14.5; z <= 14.5; z += 0.5) {
+        for (const y of [0, ...new Set(ARENA.map((b) => b.max.y))]) {
+          const spot = { x, y, z };
+          const standing = !overlapsAny(spot, PLAYER_HALF_WIDTH, STAND_HEIGHT, ARENA)
+            && overlapsAny({ x, y: y - 0.01, z }, PLAYER_HALF_WIDTH, STAND_HEIGHT, ARENA);
+          if (!standing) { continue; }
+          if (!nav.findPath(SPAWNS[0], spot) || !nav.findPath(spot, SPAWNS[0])) { throw new Error(`no route: ${x},${y},${z}`); }
+        }
+      }
+    }
+  });
+
+  test("a bot walks up to the ledge", () => {
+    const body = makePlayer({ ...SPAWNS[0] });
+    const brain = brainFor("easy");
+    brain.startRound(SPAWNS[0].yaw, { x: 0, y: 2.5, z: 13 });
+    let highest = 0;
+    for (let i = 0; i < 600; i++) { stepPlayer(body, brain.think(body, null), DT, ARENA); highest = Math.max(highest, body.y); }
+    expect(highest).toBeCloseTo(2.5, 1);
+  });
+});
+
+describe("fighting fairly", () => {
+  const facing = () => {
+    const body = makePlayer({ x: -19, z: 4 });
+    const brain = brainFor("normal");
+    brain.startRound(0, SPAWNS[1]);
+    return { body, brain, foe: makePlayer({ x: -19, z: -4 }) };
+  };
+
+  test("waits out its reaction time before shooting", () => {
+    const { body, brain, foe } = facing();
+    let first = -1;
+    for (let i = 0; i < 120 && first < 0; i++) { if (has(brain.think(body, foe).buttons, Button.FIRE)) { first = i; } }
+    expect(first).toBeGreaterThanOrEqual(SKILLS.normal.reactionTicks - 1);
+    expect(first).toBeLessThan(90);
+  });
+
+  test("does not notice someone behind it until it hears a shot", () => {
+    const { body, brain, foe } = facing();
+    brain.startRound(Math.PI, { x: -19, y: 0, z: 12 });
+    const still = { ...body };
+    for (let i = 0; i < 20; i++) { expect(has(brain.think(still, foe).buttons, Button.FIRE)).toBe(false); }
+    brain.hear(foe);
+    let fired = false;
+    for (let i = 0; i < 180; i++) { fired ||= has(brain.think(still, foe).buttons, Button.FIRE); }
+    expect(fired).toBe(true);
+  });
+
+  test("never shoots at a dead opponent or through a wall", () => {
+    const { body, brain, foe } = facing();
+    const through = { ...foe, x: SPAWNS[1].x, z: 0 };
+    for (let i = 0; i < 120; i++) {
+      expect(has(brain.think(body, { ...foe, alive: false }).buttons, Button.FIRE)).toBe(false);
+    }
+    const blocked = makePlayer({ ...SPAWNS[0] });
+    for (let i = 0; i < 60; i++) { expect(has(brain.think(blocked, through).buttons, Button.FIRE)).toBe(false); }
+  });
+
+  test("uses the knife up close and the pistol when the rifle is empty", () => {
+    const { body, brain, foe } = facing();
+    expect(brain.think(body, { ...foe, z: 2.5 }).slot).toBe(Slot.MELEE);
+    expect(brain.think({ ...body, rifleAmmo: 0 }, foe).slot).toBe(Slot.PISTOL);
+  });
+});
+
+describe("difficulty", () => {
+  const ROUNDS = 40;
+  const play = (levels: [BotLevel, BotLevel]) => Array.from({ length: ROUNDS }, (_, i) => duel(levels, i + 1));
+
+  test.each([["normal", "easy"], ["hard", "normal"]] as [BotLevel, BotLevel][])("%s beats %s most of the time", (strong, weak) => {
+    const rounds = play([strong, weak]);
+    const wins = rounds.filter((r) => r.winner === 0).length;
+    const average = rounds.reduce((sum, r) => sum + r.seconds, 0) / ROUNDS;
+    console.log(`${strong} vs ${weak}: ${wins}/${ROUNDS} wins, ${average.toFixed(1)} s, undecided ${rounds.filter((r) => r.winner < 0).length}`);
+    expect(wins).toBeGreaterThan(ROUNDS * 0.65);
+    expect(average).toBeLessThan(45);
+  });
+});

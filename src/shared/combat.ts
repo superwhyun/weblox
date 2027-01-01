@@ -1,0 +1,71 @@
+import type { Box } from "./arena.ts";
+import { rayBox, rayWorld } from "./collision.ts";
+import { HEAD_HALF_WIDTH, HEAD_SIZE, PLAYER_HALF_WIDTH } from "./constants.ts";
+import { eyeOf, type Action, type SimState } from "./player.ts";
+import { along, directionFrom, distance, type Vec3 } from "./vec.ts";
+import { WEAPONS } from "./weapons.ts";
+
+/** Extra reach around a target for melee swings, in metres. */
+const MELEE_PADDING = 0.35;
+
+export interface TargetPose extends Vec3 { height: number; }
+export interface ShotResult { from: Vec3; to: Vec3; hit: boolean; head: boolean; damage: number; }
+
+/** Repeatable pseudo-random value in [0, 1), so both sides agree on the spread of a shot. */
+function noise(seed: number): number {
+  let h = Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return ((h ^ (h >>> 16)) >>> 0) / 0x100000000;
+}
+
+export function shotDirection(s: SimState, yaw: number, pitch: number, action: Action): Vec3 {
+  const w = WEAPONS[action.slot]!;
+  const moving = Math.hypot(s.vx, s.vz) > 1;
+  const cone = w.spread + (s.grounded ? (moving ? w.moveSpread : 0) : w.airSpread);
+  const radius = cone * Math.sqrt(noise(action.seq * 2));
+  const angle = noise(action.seq * 2 + 1) * Math.PI * 2;
+  return directionFrom(yaw + Math.cos(angle) * radius, pitch + Math.sin(angle) * radius);
+}
+
+const column = (p: Vec3, half: number, from: number, to: number) => ({
+  min: { x: p.x - half, y: p.y + from, z: p.z - half },
+  max: { x: p.x + half, y: p.y + to, z: p.z + half },
+});
+
+/** Resolves a gun shot or melee swing against the map and, when given, one target. */
+export function resolveShot(
+  shooter: SimState, yaw: number, pitch: number, action: Action,
+  target: TargetPose | null, boxes: readonly Box[],
+): ShotResult {
+  const weapon = WEAPONS[action.slot]!;
+  const from = eyeOf(shooter);
+  const dir = shotDirection(shooter, yaw, pitch, action);
+  const wall = rayWorld(from, dir, weapon.range, boxes);
+  const miss: ShotResult = { from, to: along(from, dir, wall), hit: false, head: false, damage: 0 };
+  if (!target) { return miss; }
+
+  const pad = action.kind === "melee" ? MELEE_PADDING : 0;
+  const neck = target.height - HEAD_SIZE;
+  const body = column(target, PLAYER_HALF_WIDTH + pad, 0, neck);
+  const skull = column(target, HEAD_HALF_WIDTH + pad, neck, target.height);
+  const bodyAt = rayBox(from, dir, body.min, body.max);
+  const headAt = rayBox(from, dir, skull.min, skull.max);
+  const at = Math.min(bodyAt, headAt);
+  if (at >= wall) { return miss; }
+
+  const head = headAt < bodyAt && weapon.headMultiplier > 1;
+  const damage = Math.round(weapon.damage * (head ? weapon.headMultiplier : 1));
+  return { from, to: along(from, dir, at), hit: true, head, damage };
+}
+
+/** Explosion damage: full at the centre, zero at the edge, blocked by walls. */
+export function blastDamage(centre: Vec3, target: TargetPose, radius: number, max: number, boxes: readonly Box[]): number {
+  const chest = { x: target.x, y: target.y + target.height * 0.6, z: target.z };
+  const d = distance(centre, chest);
+  if (d >= radius) { return 0; }
+  if (d > 0.01) {
+    const dir = { x: (chest.x - centre.x) / d, y: (chest.y - centre.y) / d, z: (chest.z - centre.z) / d };
+    if (rayWorld(centre, dir, d, boxes) < d) { return 0; }
+  }
+  return Math.round(max * (1 - d / radius));
+}

@@ -1,0 +1,155 @@
+import "@fontsource/black-han-sans/400.css";
+import "./style.css";
+import { BOT_LABELS, BOT_LEVELS } from "../shared/bots.ts";
+import { Controls } from "./controls.ts";
+import { Game } from "./game.ts";
+import { byId, Hud } from "./hud.ts";
+import { enter, enterBotGame, forgetSeat, inviteLink, invitedRoom, resumeSeat, type DuelConnection } from "./session.ts";
+import { Sound } from "./sound.ts";
+import { ThreeView } from "./three/ThreeView.ts";
+import type { GameView } from "./view.ts";
+
+const NAME_KEY = "weblox.name";
+const NO_SERVER = "서버에 연결할 수 없다.";
+
+const canvas = byId<HTMLCanvasElement>("view");
+/** The one place that picks a graphics engine. */
+const view: GameView = new ThreeView(canvas);
+const controls = new Controls(canvas);
+const sound = new Sound();
+let game: Game | null = null;
+
+const setStatus = (text: string): void => { byId("status").textContent = text; };
+
+function loop(now: number): void {
+  requestAnimationFrame(loop);
+  if (game) { game.frame(now); } else { view.drawMenu(now / 1000); }
+}
+requestAnimationFrame(loop);
+
+async function play(): Promise<void> {
+  sound.unlock();
+  try {
+    await controls.lock();
+    setStatus("");
+  } catch {
+    // Browsers refuse a new lock for about a second after Esc.
+    setStatus("잠시 후 다시 눌러야 한다.");
+  }
+}
+
+function syncMenu(room: DuelConnection): void {
+  const { phase, forfeit, players } = room.state;
+  byId("invite").hidden = players.size > 1;
+  const rematch = byId<HTMLButtonElement>("rematch");
+  rematch.hidden = phase !== "matchEnd" || forfeit;
+  const voted = players.get(room.sessionId)?.rematch ?? false;
+  rematch.disabled = voted;
+  rematch.textContent = voted ? "상대의 응답을 기다리는 중" : "재대결";
+}
+
+async function start(room: DuelConnection): Promise<void> {
+  if (!room.state?.players?.get(room.sessionId)) {
+    await new Promise<void>((resolve) => room.onStateChange.once(() => resolve()));
+  }
+  const self = room.state.players.get(room.sessionId);
+  if (!self) { throw new Error("seat missing from room state"); }
+
+  const hud = new Hud();
+  hud.show();
+  game = new Game(room, self, { view, controls, hud, sound });
+  if (import.meta.env.DEV) { Object.assign(window, { __duel: { room, game, controls } }); }
+
+  byId("join-form").hidden = true;
+  byId("pause").hidden = false;
+  byId<HTMLInputElement>("link").value = inviteLink(room.roomId);
+  syncMenu(room);
+  room.onStateChange(() => syncMenu(room));
+  controls.onLockChange = (locked) => {
+    byId("menu").hidden = locked;
+    // Opening the menu pauses a game against the computer. Games between people ignore this.
+    room.send("pause", !locked);
+  };
+  byId("rematch").onclick = () => { room.send("rematch"); void play(); };
+
+  room.onDrop(() => setStatus("연결이 끊겨 재접속하는 중"));
+  room.onReconnect(() => setStatus(""));
+  room.onLeave(() => {
+    forgetSeat();
+    game = null;
+    controls.unlock();
+    byId("hud").hidden = true;
+    byId("menu").hidden = false;
+    byId("pause").hidden = true;
+    setStatus("연결이 끝났다. 새로고침하면 처음 화면으로 돌아간다.");
+    history.replaceState(null, "", location.pathname);
+  });
+}
+
+function setUpMenu(): void {
+  const name = byId<HTMLInputElement>("name");
+  name.value = localStorage.getItem(NAME_KEY) ?? "";
+  const join = byId<HTMLButtonElement>("join");
+  const form = byId<HTMLFormElement>("join-form");
+  if (invitedRoom()) { join.textContent = "대결 입장"; byId("solo").hidden = true; }
+  const attempt = async (connect: () => Promise<DuelConnection>, explain: () => string): Promise<boolean> => {
+    const buttons = form.querySelectorAll("button");
+    buttons.forEach((b) => { b.disabled = true; });
+    setStatus("");
+    sound.unlock();
+    try {
+      localStorage.setItem(NAME_KEY, name.value);
+      await start(await connect());
+      return true;
+    } catch (error) {
+      console.error(error);
+      setStatus(explain());
+      return false;
+    } finally {
+      buttons.forEach((b) => { b.disabled = false; });
+    }
+  };
+
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    void attempt(() => enter(name.value), () => {
+      if (!invitedRoom()) { return NO_SERVER; }
+      history.replaceState(null, "", location.pathname);
+      join.textContent = "방 만들기";
+      byId("solo").hidden = false;
+      return "방이 없거나 이미 두 명이 있다. 다시 누르면 새 방을 만든다.";
+    });
+  };
+  for (const level of BOT_LEVELS) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = BOT_LABELS[level];
+    button.onclick = async () => {
+      if (await attempt(() => enterBotGame(name.value, level), () => NO_SERVER)) { await play(); }
+    };
+    byId("solo").append(button);
+  }
+
+  byId("resume").onclick = () => void play();
+  byId("copy").onclick = async () => {
+    const link = byId<HTMLInputElement>("link");
+    try {
+      await navigator.clipboard.writeText(link.value);
+      byId("copy").textContent = "복사됨";
+    } catch {
+      link.select();
+      setStatus("자동 복사가 막혀 있다. 선택된 링크를 직접 복사해야 한다.");
+    }
+  };
+  const sens = byId<HTMLInputElement>("sens");
+  const showSens = () => { byId("sens-value").textContent = controls.sensitivity.toFixed(2); };
+  sens.value = String(controls.sensitivity);
+  sens.oninput = () => { controls.setSensitivity(Number(sens.value)); showSens(); };
+  showSens();
+}
+
+setUpMenu();
+resumeSeat().then((room) => room && start(room)).catch((error) => {
+  console.error(error);
+  setStatus("이전 경기로 돌아가지 못했다.");
+});

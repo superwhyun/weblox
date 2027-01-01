@@ -1,0 +1,189 @@
+import { Callbacks, type Room } from "@colyseus/sdk";
+import { Predict } from "@colyseus/sdk/predict";
+import { ARENA, SPAWNS } from "../shared/arena.ts";
+import { resolveShot } from "../shared/combat.ts";
+import { EYE_OFFSET, INTERP_DELAY_MS } from "../shared/constants.ts";
+import type { ServerMessages } from "../shared/messages.ts";
+import { eyeOf, SIM_FIELDS, stepPlayer, type Action, type Command, type SimState } from "../shared/player.ts";
+import type { DuelState, Grenade, Player, PlayerInput } from "../shared/schema.ts";
+import { distance, type Vec3 } from "../shared/vec.ts";
+import { WEAPONS } from "../shared/weapons.ts";
+import type { Controls } from "./controls.ts";
+import type { Hud } from "./hud.ts";
+import type { Sound } from "./sound.ts";
+import type { CameraPose, GameView, HeldWeapon, PlayerPose } from "./view.ts";
+
+/** A jump longer than this is a respawn, so it should cut instead of glide. */
+const TELEPORT_DISTANCE = 4;
+const STRIDE_METRES = 2.6;
+const SLIDE_TILT = 0.045;
+/**
+ * Average gap between prediction and server, in metres, that points to a bug.
+ * Dying causes one harmless jump, because the client hears about it half a round trip late.
+ */
+const DRIFT_WARNING = 0.5;
+
+interface Deps { view: GameView; controls: Controls; hud: Hud; sound: Sound; }
+
+/** Runs one joined room: sends input, predicts the local player, and tells the view what to draw. */
+export class Game {
+  private readonly predict;
+  private readonly input;
+  private readonly me;
+  private lastFrame = 0;
+  private eyeY = 0;
+  private roll = 0;
+  private stride = 0;
+  private wasSliding = false;
+  private wasReloading = false;
+
+  constructor(private readonly room: Room<any, DuelState>, private readonly self: Player, private readonly deps: Deps) {
+    this.predict = Predict.get(room, { mode: "lerp", delay: INTERP_DELAY_MS });
+    this.predict.attachAll("players", { fields: ["x", "y", "z", "height", "pitch"], snap: TELEPORT_DISTANCE } as never);
+    this.predict.attachAll("players", { fields: ["yaw"], angle: true } as never);
+    this.predict.attachAll("grenades", { fields: ["x", "y", "z"] } as never);
+    this.input = room.input<PlayerInput>({ mode: "reliable" });
+    this.me = this.predict.reconciler<SimState, Command>(self as SimState, {
+      input: this.input as never,
+      fields: SIM_FIELDS,
+      snap: TELEPORT_DISTANCE,
+      // Also switches on the drift measurements that the browser test reads.
+      warnOnDivergence: DRIFT_WARNING,
+      step: (ctx, state, cmd) => {
+        const action = stepPlayer(state, cmd, ctx.dt, ARENA);
+        // Replays repeat steps that already happened, so they must stay silent.
+        if (action && !ctx.isReplay) { this.onAttack(state, cmd, action); }
+      },
+    });
+    this.listen();
+    deps.controls.onLook = (dx, dy) => deps.view.look(dx, dy);
+  }
+
+  get drift(): { ema: number; peak: number } { return this.me.drift; }
+  get sim(): SimState { return this.me.state; }
+
+  frame(now: number): void {
+    const dt = Math.min(0.1, (now - (this.lastFrame || now)) / 1000);
+    this.lastFrame = now;
+    const { controls, view, hud } = this.deps;
+    controls.update(dt);
+    for (let steps = this.predict.tick(now); steps > 0; steps--) {
+      Object.assign(this.input.data, controls.sample());
+      this.input.send();
+    }
+    this.playMovementSounds(dt);
+    hud.update(this.room.state, this.self, this.foe(), this.sim, this.room.clock.smoothedRtt());
+    view.drawFrame(dt, {
+      camera: this.cameraPose(dt),
+      weapon: this.sim.alive ? this.heldWeapon() : null,
+      players: this.otherPlayers(),
+      grenades: [...this.room.state.grenades].map(([id, g]) => ({ id, ...this.positionOf(g) })),
+    });
+  }
+
+  private foe(): Player | undefined {
+    for (const [id, p] of this.room.state.players) { if (id !== this.room.sessionId) { return p; } }
+    return undefined;
+  }
+
+  private positionOf(entity: Player | Grenade): Vec3 {
+    const value = (f: "x" | "y" | "z") => this.predict.value(entity as Player, f);
+    return { x: value("x"), y: value("y"), z: value("z") };
+  }
+
+  private cameraPose(dt: number): CameraPose {
+    const { controls } = this.deps;
+    const at = this.positionOf(this.self);
+    const eye = at.y + (this.sim.alive ? this.sim.height - EYE_OFFSET : 0.3);
+    // Softens stairs and crouching, but follows jumps and falls exactly.
+    const soft = this.sim.grounded && Math.abs(eye - this.eyeY) < 1.5;
+    this.eyeY = soft ? eye + (this.eyeY - eye) * Math.exp(-22 * dt) : eye;
+    const tilt = this.sim.slideTicks > 0 ? SLIDE_TILT : 0;
+    this.roll += (tilt - this.roll) * Math.min(1, dt * 12);
+    return { x: at.x, y: this.eyeY, z: at.z, yaw: controls.yaw, pitch: controls.viewPitch, roll: this.roll };
+  }
+
+  private otherPlayers(): PlayerPose[] {
+    return [...this.room.state.players]
+      .filter(([id]) => id !== this.room.sessionId)
+      .map(([id, p]) => ({
+        id, ...this.positionOf(p),
+        yaw: this.predict.value(p, "yaw"), pitch: this.predict.value(p, "pitch"), height: this.predict.value(p, "height"),
+        speed: Math.hypot(p.vx, p.vz), grounded: p.grounded, sliding: p.slideTicks > 0, slot: p.slot, alive: p.alive,
+      }));
+  }
+
+  private heldWeapon(): HeldWeapon {
+    const s = this.sim;
+    return {
+      slot: s.slot, speed: Math.hypot(s.vx, s.vz), grounded: s.grounded, empty: s.grenades === 0,
+      reloading: s.reloadTicks > 0 ? 1 - s.reloadTicks / WEAPONS[s.slot]!.reloadTicks : 0,
+    };
+  }
+
+  private playMovementSounds(dt: number): void {
+    const s = this.sim;
+    const { sound } = this.deps;
+    const sliding = s.slideTicks > 0;
+    if (sliding && !this.wasSliding) { sound.slide(); }
+    if (s.reloadTicks > 0 && !this.wasReloading) { sound.reload(); }
+    this.wasSliding = sliding;
+    this.wasReloading = s.reloadTicks > 0;
+    if (s.grounded && !sliding && s.alive) { this.stride += Math.hypot(s.vx, s.vz) * dt; }
+    if (this.stride > STRIDE_METRES) { this.stride = 0; sound.step(); }
+  }
+
+  /** Immediate feedback for our own attack. Whether it hit is the server's call. */
+  private onAttack(state: SimState, cmd: Command, action: Action): void {
+    const { sound, controls, view } = this.deps;
+    view.attack(action.slot);
+    if (action.kind === "grenade") { sound.throwing(); return; }
+    sound.shot(action.slot);
+    controls.kick(WEAPONS[action.slot]!.kick);
+    if (action.kind === "melee") { return; }
+    const shot = resolveShot(state, cmd.yaw, cmd.pitch, action, null, ARENA);
+    const right = { x: Math.cos(cmd.yaw), z: -Math.sin(cmd.yaw) };
+    const muzzle = { x: shot.from.x + right.x * 0.2, y: shot.from.y - 0.16, z: shot.from.z + right.z * 0.2 };
+    view.tracer(muzzle, shot.to);
+    view.impact(shot.to, "wall");
+  }
+
+  private volumeAt(p: Vec3): number { return Math.max(0.12, 1 - distance(p, this.sim) / 45); }
+
+  private on<K extends keyof ServerMessages>(type: K, handler: (message: ServerMessages[K]) => void): void {
+    this.room.onMessage(type, handler as never);
+  }
+
+  private listen(): void {
+    const { sound, hud, controls, view } = this.deps;
+    const callbacks = Callbacks.get(this.room as Room<any, any>) as any;
+
+    callbacks.listen("phase", (phase: string) => {
+      if (phase === "countdown" || phase === "waiting") {
+        controls.face(SPAWNS[((this.self.team + this.room.state.round) % 2) as 0 | 1].yaw);
+      }
+      if (phase === "live") { sound.beep(true); }
+    });
+    callbacks.listen("secondsLeft", () => { if (this.room.state.phase === "countdown") { sound.beep(false); } });
+
+    this.on("shot", (m) => {
+      sound.shot(m.slot, this.volumeAt(m.from) * 0.8);
+      if (WEAPONS[m.slot]!.kind === "gun") {
+        view.tracer({ ...m.from, y: m.from.y - 0.2 }, m.to);
+        view.impact(m.to, "wall");
+      }
+    });
+    this.on("hit", (m) => {
+      hud.hit(m.head, m.killed);
+      if (m.killed) { sound.kill(); } else { sound.hit(m.head); }
+      view.impact(m.at, m.head ? "head" : "body");
+    });
+    this.on("hurt", (m) => {
+      const eye = eyeOf(this.sim);
+      const bearing = Math.atan2(-(m.from.x - eye.x), -(m.from.z - eye.z));
+      hud.hurt(controls.yaw - bearing);
+      sound.hurt();
+    });
+    this.on("explosion", (m) => { view.explosion(m.at); sound.explosion(this.volumeAt(m.at)); });
+  }
+}

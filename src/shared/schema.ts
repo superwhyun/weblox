@@ -1,0 +1,64 @@
+import { schema, t, type SchemaType } from "@colyseus/schema";
+
+/** One input frame. View angles travel as float32, and the step reads the decoded value on both sides. */
+export const PlayerInput = schema({
+  buttons: t.uint8(),
+  slot: t.uint8(),
+  yaw: t.float32(),
+  pitch: t.float32(),
+});
+export type PlayerInput = SchemaType<typeof PlayerInput>;
+
+/** Positions use float64 so that the client can confirm its prediction exactly. */
+export const Player = schema({
+  name: t.string().default(""),
+  team: t.uint8().default(0),
+  hp: t.uint8().default(100),
+  connected: t.boolean().default(true),
+  rematch: t.boolean().default(false),
+  yaw: t.float32().default(0),
+  pitch: t.float32().default(0),
+
+  x: t.float64().default(0),
+  y: t.float64().default(0),
+  z: t.float64().default(0),
+  vx: t.float64().default(0),
+  vy: t.float64().default(0),
+  vz: t.float64().default(0),
+  height: t.float64().default(1.8),
+  grounded: t.boolean().default(false),
+  slideTicks: t.uint8().default(0),
+  slideCooldown: t.uint8().default(0),
+  slideLatch: t.boolean().default(false),
+  alive: t.boolean().default(true),
+  frozen: t.boolean().default(false),
+  slot: t.uint8().default(0),
+  rifleAmmo: t.uint8().default(0),
+  pistolAmmo: t.uint8().default(0),
+  grenades: t.uint8().default(0),
+  cooldown: t.uint8().default(0),
+  reloadTicks: t.uint8().default(0),
+  triggerLatch: t.boolean().default(false),
+  shotSeq: t.uint16().default(0),
+});
+export type Player = SchemaType<typeof Player>;
+
+export const Grenade = schema({
+  x: t.float32().default(0),
+  y: t.float32().default(0),
+  z: t.float32().default(0),
+});
+export type Grenade = SchemaType<typeof Grenade>;
+
+export const DuelState = schema({
+  phase: t.string().default("waiting"),
+  secondsLeft: t.uint8().default(0),
+  round: t.uint8().default(0),
+  score0: t.uint8().default(0),
+  score1: t.uint8().default(0),
+  winner: t.int8().default(-1),
+  forfeit: t.boolean().default(false),
+  players: t.map(Player),
+  grenades: t.map(Grenade),
+});
+export type DuelState = SchemaType<typeof DuelState>;
