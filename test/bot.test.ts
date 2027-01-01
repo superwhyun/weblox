@@ -46,7 +46,7 @@ function duel(levels: [BotLevel, BotLevel], seed: number, loadouts: [Loadout, Lo
       const action = stepPlayer(bodies[i], cmd, DT, ARENA);
       if (!action) { continue; }
       used.add(action.arm);
-      if (action.kind === "grenade") { flying.push({ arm: action.arm, owner: i, body: throwGrenade(bodies[i], cmd.yaw, cmd.pitch, action.arm) }); continue; }
+      if (action.kind === "grenade") { flying.push({ arm: action.arm, owner: i, body: throwGrenade(bodies[i], cmd.yaw, cmd.pitch, action.arm, action.fuse) }); continue; }
       if (action.kind === "heal") { hp[i] = Math.min(MAX_HP, hp[i] + HEAL_AMOUNT); bodies[i].hurt = hp[i] < MAX_HP; continue; }
       brains[1 - i]!.hear(bodies[i]);
       if (action.kind === "rocket") { flying.push({ arm: action.arm, owner: i, body: launchRocket(bodies[i], cmd.yaw, cmd.pitch) }); continue; }
@@ -265,6 +265,21 @@ describe("the whole arsenal", () => {
     let healed = false;
     for (let i = 0; i < 240; i++) { healed ||= stepPlayer(body, medic.think(body, null, [], 30), DT, ARENA)?.kind === "heal"; }
     expect(healed).toBe(true);
+  });
+
+  test("holds a grenade so that it goes off soon after landing", () => {
+    const brain = brainFor("normal");
+    brain.startRound(0, SPAWNS[1]);
+    const body = makePlayer({ x: -19, z: 6 });
+    const foe = makePlayer({ x: -19, z: -5 });
+    for (let i = 0; i < 10; i++) { brain.think(body, foe); }
+    let fuse = -1;
+    for (let i = 0; i < 300 && fuse < 0; i++) {
+      const cmd = brain.think(body, { ...foe, alive: false });
+      fuse = stepPlayer(body, cmd, DT, ARENA)?.fuse ?? -1;
+    }
+    expect(fuse).toBeGreaterThan(30);
+    expect(fuse).toBeLessThan(110);
   });
 
   test("loses sight of someone behind smoke, and finds them again once it clears", () => {

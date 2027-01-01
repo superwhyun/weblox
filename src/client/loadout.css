@@ -37,9 +37,11 @@
 .sight::before { width: 6px; height: 6px; background: var(--danger); box-shadow: 0 0 0 1.5px white; }
 .sight::after { width: calc(max(var(--spread), 9px) * 2); height: calc(max(var(--spread), 9px) * 2); border: 2px solid white; box-shadow: 0 0 0 1.5px var(--ink), inset 0 0 0 1.5px var(--ink); }
 
-/* First-aid kit and armour */
-.heal-bar { position: absolute; left: 50%; top: 58%; width: 12rem; height: 16px; transform: translateX(-50%) skewX(-18deg); overflow: hidden;
+/* Time left on a first-aid kit or a live grenade, and armour */
+.time-bar { position: absolute; left: 50%; top: 58%; width: 12rem; height: 16px; transform: translateX(-50%) skewX(-18deg); overflow: hidden;
   background: rgb(23 20 31 / 0.55); border: 3px solid var(--ink); }
-.heal-bar i { display: block; height: 100%; background: linear-gradient(#86e06a 0 38%, #2fb944 38%); transform-origin: left; }
+.time-bar i { display: block; height: 100%; background: linear-gradient(#86e06a 0 38%, #2fb944 38%); transform-origin: left; }
 .health { flex-wrap: wrap; }
 .armor { order: -1; flex-basis: 100%; font-size: 1rem; text-shadow: var(--inked-thin); }
+.time-bar.fuse i { background: linear-gradient(var(--sun-light) 0 38%, var(--sun) 38%); }
+.time-bar.urgent i { background: linear-gradient(#ff6a5c 0 38%, var(--danger) 38%); }

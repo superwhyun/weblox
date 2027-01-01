@@ -5,7 +5,7 @@ import { resolveShots } from "../src/shared/combat.ts";
 import { MAX_HP, STAND_HEIGHT, WALK_SPEED } from "../src/shared/constants.ts";
 import { launchRocket, SMOKE_RADIUS, smokeBetween, stepGrenade, stepRocket, throwGrenade, type GrenadeBody } from "../src/shared/grenade.ts";
 import { armOf, freshLoadout, isScoped, stepPlayer, type Action, type SimState } from "../src/shared/player.ts";
-import { Arm, armsFor, cleanLoadout, DASH_COOLDOWN_TICKS, DASH_TICKS, DEFAULT_LOADOUT, HEAL_TICKS, SCOPE_TICKS, Slot, SLOT_COUNT, WEAPONS, type Loadout } from "../src/shared/weapons.ts";
+import { Arm, armsFor, cleanLoadout, DASH_COOLDOWN_TICKS, DASH_TICKS, DEFAULT_LOADOUT, GRENADE_FUSE_TICKS, HEAL_TICKS, SCOPE_TICKS, Slot, SLOT_COUNT, WEAPONS, type Loadout } from "../src/shared/weapons.ts";
 import { command, DT, FLOOR, makeBox, makePlayer } from "./helpers.ts";
 
 const carrying = (loadout: Loadout, over: Partial<SimState> = {}) => makePlayer({ ...freshLoadout(loadout), grounded: true, ...over });
@@ -242,6 +242,100 @@ describe("armour", () => {
     expect(absorbed(50, Armor.HEAVY)).toBeLessThan(absorbed(50, Armor.LIGHT));
     expect(absorbed(50, Armor.LIGHT)).toBeLessThan(50);
     expect([absorbed(1, Armor.HEAVY), absorbed(0, Armor.HEAVY), absorbed(20, 99)]).toEqual([1, 0, 20]);
+  });
+});
+
+describe("grenade fuse", () => {
+  const holder = () => makePlayer({ slot: Slot.UTILITY });
+
+  test("burns in the hand: two seconds held leaves one second in the air", () => {
+    const s = holder();
+    expect(run(s, Button.FIRE, 120, Slot.UTILITY)).toHaveLength(0);
+    const [thrown] = run(s, 0, 1, Slot.UTILITY);
+    expect(thrown).toMatchObject({ kind: "grenade", arm: Arm.GRENADE, fuse: GRENADE_FUSE_TICKS - 120 });
+    expect(throwGrenade(s, 0, 0, Arm.GRENADE, thrown!.fuse).fuse).toBe(60);
+  });
+
+  test("leaves the hand with nothing left when it is never let go", () => {
+    const s = holder();
+    expect(run(s, Button.FIRE, GRENADE_FUSE_TICKS, Slot.UTILITY)).toHaveLength(0);
+    expect(run(s, Button.FIRE, 1, Slot.UTILITY)).toMatchObject([{ fuse: 0 }]);
+    expect(s).toMatchObject({ utilities: 0, cookTicks: 0 });
+  });
+
+  test("a live grenade cannot be put away, and freezing disarms it", () => {
+    const s = holder();
+    run(s, Button.FIRE, 30, Slot.UTILITY);
+    run(s, Button.FIRE | Button.QUICK_MELEE, 5, Slot.PRIMARY);
+    expect(s).toMatchObject({ slot: Slot.UTILITY, cookTicks: 35 });
+    expect(run(s, 0, 1, Slot.PRIMARY)).toHaveLength(1);
+    run(s, 0, 1, Slot.PRIMARY);
+    expect(s.slot).toBe(Slot.PRIMARY);
+    const frozen = holder();
+    run(frozen, Button.FIRE, 30, Slot.UTILITY);
+    frozen.frozen = true;
+    expect(run(frozen, 0, 1, Slot.UTILITY)).toHaveLength(0);
+    expect(frozen).toMatchObject({ cookTicks: 0, utilities: 1 });
+  });
+});
+
+describe("quick keys", () => {
+  test("F strikes with the melee weapon and gives the gun back after its cooldown", () => {
+    const s = carrying([Arm.RIFLE, Arm.PISTOL, Arm.HAMMER, Arm.GRENADE]);
+    expect(run(s, Button.QUICK_MELEE, 1)).toMatchObject([{ kind: "melee", arm: Arm.HAMMER }]);
+    expect([armOf(s), s.slot]).toEqual([Arm.HAMMER, Slot.PRIMARY]);
+    const cooldown = WEAPONS[Arm.HAMMER]!.cooldownTicks;
+    expect(run(s, Button.FIRE, cooldown - 1)).toHaveLength(0);
+    expect(run(s, Button.FIRE, 1)).toMatchObject([{ kind: "gun", arm: Arm.RIFLE }]);
+  });
+
+  test("F is no faster than the melee weapon itself, and waits for the cooldown of the gun", () => {
+    const held = run(makePlayer(), Button.QUICK_MELEE, 200).length;
+    expect(held).toBe(run(makePlayer({ slot: Slot.MELEE }), Button.FIRE, 200, Slot.MELEE).length);
+    const s = withPrimary(Arm.SNIPER);
+    run(s, Button.FIRE, 1);
+    expect(run(s, Button.QUICK_MELEE, 1)).toHaveLength(0);
+    // The tap is remembered until the gun is ready.
+    expect(run(s, 0, WEAPONS[Arm.SNIPER]!.cooldownTicks)).toMatchObject([{ kind: "melee" }]);
+  });
+
+  test("F stops a reload", () => {
+    const s = makePlayer({ primaryAmmo: 5 });
+    run(s, Button.RELOAD, 2);
+    run(s, Button.QUICK_MELEE, 1);
+    run(s, 0, 200);
+    expect(s).toMatchObject({ primaryAmmo: 5, reloadTicks: 0 });
+  });
+
+  test("G throws a grenade by the same fuse and returns to the gun", () => {
+    const s = makePlayer();
+    run(s, Button.QUICK_UTILITY, 90);
+    expect(armOf(s)).toBe(Arm.GRENADE);
+    expect(run(s, 0, 1)).toMatchObject([{ kind: "grenade", fuse: GRENADE_FUSE_TICKS - 90 }]);
+    run(s, 0, 40);
+    expect([armOf(s), s.utilities]).toEqual([Arm.RIFLE, 0]);
+    expect(run(s, Button.QUICK_UTILITY, 60)).toHaveLength(0);
+    expect(armOf(s)).toBe(Arm.RIFLE);
+  });
+
+  test("G throws smoke at once, and only one first-aid kit per press", () => {
+    const smoker = carrying([Arm.RIFLE, Arm.PISTOL, Arm.KNIFE, Arm.SMOKE]);
+    expect(run(smoker, Button.QUICK_UTILITY, 1)).toMatchObject([{ arm: Arm.SMOKE }]);
+    const medic = carrying([Arm.RIFLE, Arm.PISTOL, Arm.KNIFE, Arm.MEDKIT], { hurt: true });
+    expect(run(medic, Button.QUICK_UTILITY, HEAL_TICKS * 3)).toMatchObject([{ kind: "heal" }]);
+    expect([armOf(medic), medic.utilities]).toEqual([Arm.RIFLE, 1]);
+    run(medic, 0, 1);
+    run(medic, Button.QUICK_UTILITY, 30);
+    expect(medic.healing).toBeGreaterThan(0);
+    expect(run(medic, Button.FIRE, 2)).toMatchObject([{ arm: Arm.RIFLE }]);
+    expect(medic).toMatchObject({ healing: 0, utilities: 1 });
+  });
+
+  test("F does not let a gun holder dash", () => {
+    const s = carrying([Arm.RIFLE, Arm.PISTOL, Arm.KATANA, Arm.GRENADE]);
+    run(s, Button.QUICK_MELEE, 5);
+    run(s, Button.QUICK_MELEE | Button.AIM, 10);
+    expect(s.z).toBe(0);
   });
 });
 

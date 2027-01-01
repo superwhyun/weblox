@@ -136,9 +136,11 @@ describe("weapons", () => {
   test("there is one grenade per round", () => {
     const s = makePlayer({ slot: Slot.UTILITY });
     const throwIt = command({ buttons: Button.FIRE, slot: Slot.UTILITY });
-    expect(run(s, throwIt, 1)).toHaveLength(1);
-    run(s, command({ slot: Slot.UTILITY }), 120);
+    const letGo = command({ slot: Slot.UTILITY });
     expect(run(s, throwIt, 1)).toHaveLength(0);
+    expect(run(s, letGo, 1)).toHaveLength(1);
+    run(s, letGo, 120);
+    expect([...run(s, throwIt, 1), ...run(s, letGo, 1)]).toHaveLength(0);
   });
 
   test("switching cancels a reload and does not skip a cooldown", () => {
@@ -169,7 +171,7 @@ describe("the contract with the client", () => {
     for (let i = 0; i < 12_000; i++) {
       if (i % 20 === 0) {
         current = command({
-          buttons: Math.floor(random() * 512) | Button.FORWARD, yaw: random() * 6, slot: Math.floor(random() * 4),
+          buttons: Math.floor(random() * 2048) | Button.FORWARD, yaw: random() * 6, slot: Math.floor(random() * 4),
         });
       }
       cmds.push(current);

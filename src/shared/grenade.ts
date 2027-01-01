@@ -4,12 +4,11 @@ import type { TargetPose } from "./combat.ts";
 import { GRAVITY, PLAYER_HALF_WIDTH, TICK_RATE } from "./constants.ts";
 import { eyeOf, type SimState } from "./player.ts";
 import { along, directionFrom, type Vec3 } from "./vec.ts";
-import { Arm } from "./weapons.ts";
+import { Arm, GRENADE_FUSE_TICKS } from "./weapons.ts";
 
 export const GRENADE_RADIUS = 0.12;
 export const BLAST_RADIUS = 6;
 export const SELF_DAMAGE_SCALE = 0.5;
-const FUSE_TICKS = Math.round(1.5 * TICK_RATE);
 const SMOKE_FUSE_TICKS = Math.round(0.9 * TICK_RATE);
 export const THROW_SPEED = 17;
 export const THROW_LIFT = 3;
@@ -31,16 +30,20 @@ const SMOKE_DENSE = 0.85;
 
 export interface GrenadeBody extends Vec3 { vx: number; vy: number; vz: number; fuse: number; }
 
-export function throwGrenade(s: SimState, yaw: number, pitch: number, arm: number = Arm.GRENADE): GrenadeBody {
+export function throwGrenade(s: SimState, yaw: number, pitch: number, arm: number = Arm.GRENADE, fuse = GRENADE_FUSE_TICKS): GrenadeBody {
   const dir = directionFrom(yaw, pitch);
   return {
     ...eyeOf(s),
     vx: dir.x * THROW_SPEED + s.vx * 0.5,
     vy: dir.y * THROW_SPEED + THROW_LIFT,
     vz: dir.z * THROW_SPEED + s.vz * 0.5,
-    fuse: arm === Arm.SMOKE ? SMOKE_FUSE_TICKS : FUSE_TICKS,
+    fuse: arm === Arm.SMOKE ? SMOKE_FUSE_TICKS : fuse,
   };
 }
+
+/** A live grenade that falls from the hand of someone who was just killed. */
+export const dropGrenade = (s: SimState): GrenadeBody =>
+  ({ x: s.x, y: s.y + s.height / 2, z: s.z, vx: 0, vy: 0, vz: 0, fuse: GRENADE_FUSE_TICKS - s.cookTicks });
 
 /** Next state of a grenade in flight. It explodes once `fuse` reaches zero. */
 export function stepGrenade(g: GrenadeBody, dt: number, boxes: readonly Box[]): GrenadeBody {
