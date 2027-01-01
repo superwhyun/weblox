@@ -1,6 +1,8 @@
 import "@fontsource/black-han-sans/400.css";
 import "./style.css";
-import { BOT_LABELS, BOT_LEVELS } from "../shared/bots.ts";
+import { CloseCode } from "@colyseus/sdk";
+import { BOT_ID, BOT_LABELS, BOT_LEVELS } from "../shared/bots.ts";
+import { isContested, newMatch, type Phase } from "../shared/match.ts";
 import { signIn, type Identity } from "./account.ts";
 import { Controls } from "./controls.ts";
 import { Game } from "./game.ts";
@@ -21,6 +23,7 @@ await document.fonts.load('400 40px "Black Han Sans"', "WEBLOX12").catch(() => [
 const view: GameView = new ThreeView(canvas);
 const controls = new Controls(canvas);
 const sound = new Sound();
+const hud = new Hud();
 const ranking = new RankingPanel(byId("menu"), byId("hud"));
 let game: Game | null = null;
 
@@ -53,6 +56,56 @@ function syncMenu(room: DuelConnection): void {
   rematch.textContent = voted ? "상대의 응답을 기다리는 중" : "재대결";
 }
 
+/** The server applies the same rule when someone leaves. */
+function leavingCostsTheMatch({ state }: DuelConnection): boolean {
+  const againstBot = state.players.has(BOT_ID);
+  return !againstBot && isContested({
+    ...newMatch(), phase: state.phase as Phase, round: state.round, scores: [state.score0, state.score1],
+  });
+}
+
+/** Leaves at once, unless that would count as a loss. Then the button asks for a second press. */
+function setUpLeaving(room: DuelConnection): void {
+  const button = byId<HTMLButtonElement>("leave");
+  const ask = (warned: boolean) => {
+    button.classList.toggle("warn", warned);
+    button.textContent = warned ? "지금 나가면 패배한다. 한 번 더 누르면 나간다" : "나가기";
+  };
+  ask(false);
+  button.disabled = false;
+  button.onclick = () => {
+    if (leavingCostsTheMatch(room) && !button.classList.contains("warn")) { ask(true); return; }
+    button.disabled = true;
+    void room.leave();
+  };
+  // The warning must not outlast the situation it was about.
+  room.onStateChange(() => { if (!leavingCostsTheMatch(room) && button.classList.contains("warn")) { ask(false); } });
+  document.addEventListener("pointerlockchange", () => ask(false), { once: true });
+}
+
+/** Back to the first screen, ready for another game. */
+function showHome(message: string): void {
+  forgetSeat();
+  game = null;
+  controls.onLockChange = () => {};
+  controls.unlock();
+  hud.show(false);
+  byId("menu").hidden = false;
+  byId("pause").hidden = true;
+  byId("join-form").hidden = false;
+  history.replaceState(null, "", location.pathname);
+  showJoinChoices();
+  setStatus(message);
+  void ranking.refresh();
+}
+
+/** Someone with an invite link sees only the way into that room. */
+function showJoinChoices(): void {
+  const invited = invitedRoom() !== null;
+  byId("join").textContent = invited ? "대결 입장" : "방 만들기";
+  byId("solo").hidden = invited;
+}
+
 async function start(room: DuelConnection): Promise<void> {
   if (!room.state?.players?.get(room.sessionId)) {
     await new Promise<void>((resolve) => room.onStateChange.once(() => resolve()));
@@ -60,8 +113,7 @@ async function start(room: DuelConnection): Promise<void> {
   const self = room.state.players.get(room.sessionId);
   if (!self) { throw new Error("seat missing from room state"); }
 
-  const hud = new Hud();
-  hud.show();
+  hud.show(true);
   game = new Game(room, self, { view, controls, hud, sound });
   if (import.meta.env.DEV) { Object.assign(window, { __duel: { room, game, controls } }); }
 
@@ -80,24 +132,15 @@ async function start(room: DuelConnection): Promise<void> {
 
   room.onDrop(() => setStatus("연결이 끊겨 재접속하는 중"));
   room.onReconnect(() => setStatus(""));
-  room.onLeave(() => {
-    forgetSeat();
-    game = null;
-    controls.unlock();
-    byId("hud").hidden = true;
-    byId("menu").hidden = false;
-    byId("pause").hidden = true;
-    setStatus("연결이 끝났다. 새로고침하면 처음 화면으로 돌아간다.");
-    history.replaceState(null, "", location.pathname);
-  });
+  setUpLeaving(room);
+  room.onLeave((code) => showHome(code === CloseCode.CONSENTED ? "" : "서버와 연결이 끊겨 첫 화면으로 돌아왔다."));
 }
 
 function setUpMenu(): void {
   const name = byId<HTMLInputElement>("name");
   name.value = localStorage.getItem(NAME_KEY) ?? "";
-  const join = byId<HTMLButtonElement>("join");
   const form = byId<HTMLFormElement>("join-form");
-  if (invitedRoom()) { join.textContent = "대결 입장"; byId("solo").hidden = true; }
+  showJoinChoices();
   /** A problem with accounts must not stop people from playing. That match is just not ranked. */
   const identify = (): Promise<Identity> => signIn(name.value).catch((error) => {
     console.error(error);
@@ -127,8 +170,7 @@ function setUpMenu(): void {
     void attempt(enter, () => {
       if (!invitedRoom()) { return NO_SERVER; }
       history.replaceState(null, "", location.pathname);
-      join.textContent = "방 만들기";
-      byId("solo").hidden = false;
+      showJoinChoices();
       return "방이 없거나 이미 두 명이 있다. 다시 누르면 새 방을 만든다.";
     });
   };

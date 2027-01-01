@@ -17,10 +17,10 @@ const flash = (el: HTMLElement, ms: number, transform = ""): void => {
 function bannerFor(state: DuelState, me: Player, foe: Player | undefined): [string, string] {
   const result = (win: string, lose: string): string => (state.winner === me.team ? win : lose);
   switch (state.phase) {
-    case "waiting": return ["", "상대를 기다리는 중. Esc를 누르면 초대 링크가 나온다."];
+    case "waiting": return ["", "상대를 기다리는 중. Esc를 누르면 초대 링크와 나가기가 나온다."];
     case "countdown": return [String(state.secondsLeft), `${state.round}라운드`];
     case "roundEnd": return state.winner === -1 ? ["무승부", "점수 없이 다음 라운드로"] : [result("라운드 승리", "라운드 패배"), ""];
-    case "matchEnd": return [result("승리", "패배"), state.forfeit ? "상대가 나갔다" : "Esc를 누르고 재대결을 고를 수 있다"];
+    case "matchEnd": return [result("승리", "패배"), state.forfeit ? "상대가 나갔다" : "Esc를 누르고 재대결이나 나가기를 고를 수 있다"];
     default: return ["", foe && !foe.connected ? "상대의 연결이 끊겨 재접속을 기다리는 중" : ""];
   }
 }
@@ -37,7 +37,7 @@ export class Hud {
     });
   }
 
-  show(): void { byId("hud").hidden = false; }
+  show(visible: boolean): void { byId("hud").hidden = !visible; }
 
   update(state: DuelState, me: Player, foe: Player | undefined, sim: SimState, rtt: number): void {
     setText(byId("name-me"), me.name);

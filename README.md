@@ -48,6 +48,7 @@ Node에 내장된 SQLite를 쓰므로 따로 설치할 것이 없고 Node 22.13 
 | `npm test` | 이동, 전투, 경기 규칙, 서버 방 테스트 |
 | `npm run test:e2e` | Chrome 창 2개로 한 경기를 끝까지 진행 (약 1분, Chrome 필요) |
 | `npm run test:e2e:bot` | Chrome에서 AI 대결 시작, 일시 정지, 한 라운드 진행 |
+| `npm run test:e2e:leave` | 대기 중, 경기 중, 경기 후, AI 대결에서 나가기와 빈 방 정리 확인 |
 | `npm run test:e2e:ranking` | Chrome에서 계정 두 개로 대전하고 점수와 순위표 확인 |
 
 ## 구조

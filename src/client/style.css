@@ -39,6 +39,8 @@ button:hover { transform: translateY(-2px); box-shadow: 0 7px 0 var(--ink); }
 button:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--ink); }
 button:disabled { opacity: 0.55; cursor: default; transform: none; }
 :focus-visible { outline: 4px solid var(--teal); outline-offset: 2px; }
+button.quiet { font-size: 1.05rem; background: white; }
+button.quiet.warn { color: white; text-shadow: var(--inked-thin); background: var(--danger); }
 .row { display: flex; gap: 0.5rem; }
 .row button { width: auto; margin: 0; flex: none; font-size: 1rem; box-shadow: none; background: white; }
 #solo { display: flex; gap: 0.5rem; margin: 1.4rem 0 0; padding: 0; border: 0; }

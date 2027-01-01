@@ -1,6 +1,6 @@
 import { Room, type Client, type StepContext } from "colyseus";
 import { ARENA, ARENA_HALF_X, ARENA_HALF_Z, SPAWNS } from "../shared/arena.ts";
-import { BOT_LABELS, isBotLevel, type BotLevel } from "../shared/bots.ts";
+import { BOT_ID, BOT_LABELS, isBotLevel, type BotLevel } from "../shared/bots.ts";
 import { ALL_BUTTONS } from "../shared/buttons.ts";
 import { blastDamage, resolveShot, type TargetPose } from "../shared/combat.ts";
 import { MAX_HP, MAX_REWIND_MS, PATCH_MS, RECONNECT_SECONDS, TICK_RATE } from "../shared/constants.ts";
@@ -22,8 +22,6 @@ import { InputBudget } from "./InputBudget.ts";
 import { cleanName } from "./names.ts";
 
 const MAX_PITCH = Math.PI / 2 - 0.01;
-/** Seat id of the computer opponent. Real session ids are random and longer. */
-const BOT_ID = "bot";
 const TAU = Math.PI * 2;
 /** Input runs at 60 messages a second. The rest is headroom for bursts after a stall. */
 const MAX_MESSAGES_PER_SECOND = 200;
