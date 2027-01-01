@@ -77,7 +77,7 @@ npm start
 | 변수 | 내용 |
 | --- | --- |
 | `METANOMIC_GAME_ID`, `METANOMIC_GAME_KEY` | 운영자 화면의 "게임 서버 연결"에서 받는다. 둘 다 없으면 월렛 로그인만 되고 보상은 쌓이지 않는다 |
-| `WEBLOX_ORIGIN` | 플레이어가 접속하는 주소. `localhost`가 아니면 반드시 넣는다. 여러 개는 쉼표로 나눈다 |
+| `WEBLOX_ORIGIN` | 플레이어가 접속하는 주소. 운영 값은 `https://weblox.metaverse-standards.kr`이다. `localhost`는 넣지 않아도 항상 된다. 여러 개는 쉼표로 나눈다 |
 | `METANOMIC_API_URL` | 생략하면 `https://metanomics.metaverse-standards.kr/v1` |
 | `METANOMIC_CHAIN_ID` | 생략하면 Ronin Saigon 테스트넷인 202601 |
 
