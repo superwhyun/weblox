@@ -39,6 +39,8 @@ export interface HeldWeapon {
   /** Reload progress from 0 to 1, or 0 when not reloading. */
   reloading: number;
   empty: boolean;
+  /** Share of the fuse that a live grenade in the hand has burnt, or 0. */
+  cooking: number;
   /** Progress of a first-aid kit from 0 to 1, or 0 when none is in use. */
   healing: number;
   /** How far the sight is raised to the eye, from 0 to 1. */

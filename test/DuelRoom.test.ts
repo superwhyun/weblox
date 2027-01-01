@@ -123,6 +123,7 @@ describe("DuelRoom", () => {
     send(ctx, 0, { slot: Slot.UTILITY }, 15);
     await sleep(50);
     send(ctx, 0, { slot: Slot.UTILITY, buttons: Button.FIRE, pitch: -0.5 });
+    send(ctx, 0, { slot: Slot.UTILITY, pitch: -0.5 });
     await until("grenade", () => ctx.room.state.grenades.size === 1);
     await until("explosion", () => ctx.room.state.grenades.size === 0);
     expect(ctx.player(1).hp).toBeLessThan(100);
@@ -164,6 +165,32 @@ describe("DuelRoom", () => {
     expect(ctx.player(1).hp).toBe(Math.max(0, 100 - hits[0].damage));
     expect(shots[0]).toMatchObject({ arm: Arm.SHOTGUN });
     expect(shots[0].to).toHaveLength(8);
+  });
+
+  test("a grenade held too long goes off in the hand and hurts its owner", async () => {
+    const ctx = await setup();
+    await goLive(ctx);
+    ctx.player(1).z = -12;
+    for (let i = 0; i < 20; i++) { send(ctx, 0, { buttons: Button.QUICK_UTILITY }, 10); await sleep(160); }
+    await until("own blast", () => ctx.player(0).hp < 100);
+    expect(ctx.player(0).hp).toBeGreaterThan(0);
+    expect(ctx.player(1).hp).toBe(100);
+    expect(ctx.player(0)).toMatchObject({ utilities: 0, cookTicks: 0, slot: Slot.PRIMARY });
+  });
+
+  test("someone killed with a live grenade in the hand drops it, and the next round starts clean", async () => {
+    const ctx = await setup();
+    await goLive(ctx);
+    send(ctx, 1, { buttons: Button.QUICK_UTILITY }, 10);
+    await until("live grenade", () => ctx.player(1).cookTicks > 0);
+    ctx.player(1).hp = 5;
+    send(ctx, 0, { buttons: Button.FIRE, pitch: -0.1 });
+    await until("drop", () => !ctx.player(1).alive && ctx.room.state.grenades.size === 1);
+    expect(ctx.player(1).cookTicks).toBe(0);
+    await until("explosion", () => ctx.room.state.grenades.size === 0);
+    expect(ctx.player(0).hp).toBe(100);
+    await until("next round", () => ctx.room.state.phase === "countdown");
+    expect(ctx.player(1)).toMatchObject({ alive: true, utilities: 1, quick: 0 });
   });
 
   test("a rocket hurts the opponent, and its owner when fired at the floor", async () => {

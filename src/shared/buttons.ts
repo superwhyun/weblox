@@ -9,7 +9,10 @@ export const Button = {
   FIRE: 64,
   RELOAD: 128,
   AIM: 256,
+  /** Use the melee weapon or the utility without changing the weapon in hand. */
+  QUICK_MELEE: 512,
+  QUICK_UTILITY: 1024,
 } as const;
-export const ALL_BUTTONS = 511;
+export const ALL_BUTTONS = 2047;
 
 export const has = (buttons: number, flag: number): boolean => (buttons & flag) !== 0;

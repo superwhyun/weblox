@@ -9,7 +9,7 @@ import {
 import { moveAxis, overlapsAny } from "./collision.ts";
 import type { Vec3 } from "./vec.ts";
 import {
-  Arm, ARMOR_SLOT, DASH_COOLDOWN_TICKS, DASH_SPEED, DASH_TICKS, DEFAULT_LOADOUT, HEAL_TICKS, SCOPE_TICKS, Slot, SLOT_COUNT, SWITCH_TICKS, WEAPONS, type Loadout, type WeaponSpec,
+  Arm, ARMOR_SLOT, DASH_COOLDOWN_TICKS, DASH_SPEED, DASH_TICKS, DEFAULT_LOADOUT, GRENADE_FUSE_TICKS, HEAL_TICKS, SCOPE_TICKS, Slot, SLOT_COUNT, SWITCH_TICKS, WEAPONS, type Loadout, type WeaponSpec,
 } from "./weapons.ts";
 
 /** Everything the shared step reads or writes. Structural, so it fits both the schema and a plain copy. */
@@ -38,6 +38,13 @@ export interface SimState extends Vec3 {
   hurt: boolean;
   /** Progress of a first-aid kit from 0 to 1. */
   healing: number;
+  /** Slot taken in hand for a moment by a quick key, or 0. The primary slot is 0 too, but is never borrowed. */
+  quick: number;
+  /** The borrowed weapon has struck, and only its cooldown is left. */
+  quickDone: boolean;
+  quickLatch: boolean;
+  /** How long a live grenade has been held, or 0. */
+  cookTicks: number;
   dashTicks: number;
   dashCooldown: number;
   dashLatch: boolean;
@@ -51,13 +58,14 @@ export interface SimState extends Vec3 {
 export const SIM_FIELDS = [
   "x", "y", "z", "vx", "vy", "vz", "height", "grounded", "slideTicks", "slideCooldown", "slideLatch",
   "alive", "frozen", "slot", "primary", "secondary", "melee", "utility",
-  "primaryAmmo", "secondaryAmmo", "utilities", "scopeTicks", "armor", "hurt", "healing", "dashTicks", "dashCooldown", "dashLatch", "cooldown", "reloadTicks",
+  "primaryAmmo", "secondaryAmmo", "utilities", "scopeTicks", "armor", "hurt", "healing",
+  "quick", "quickDone", "quickLatch", "cookTicks", "dashTicks", "dashCooldown", "dashLatch", "cooldown", "reloadTicks",
   "triggerLatch", "shotSeq",
 ] as const satisfies readonly (keyof SimState)[];
 
 export interface Command { buttons: number; yaw: number; pitch: number; slot: number; }
 
-export type Action = { kind: WeaponSpec["kind"]; arm: number; seq: number };
+export type Action = { kind: WeaponSpec["kind"]; arm: number; seq: number; /** Ticks left on a grenade when it leaves the hand. */ fuse?: number };
 
 export const eyeOf = (s: Vec3 & { height: number }): Vec3 =>
   ({ x: s.x, y: s.y + s.height - EYE_OFFSET, z: s.z });
@@ -67,6 +75,7 @@ export const armedWith = (loadout: Loadout) => ({
   primary: loadout[Slot.PRIMARY], secondary: loadout[Slot.SECONDARY], melee: loadout[Slot.MELEE], utility: loadout[Slot.UTILITY],
   primaryAmmo: WEAPONS[loadout[Slot.PRIMARY]]!.magazine, secondaryAmmo: WEAPONS[loadout[Slot.SECONDARY]]!.magazine, utilities: WEAPONS[loadout[Slot.UTILITY]]!.magazine,
   armor: loadout[ARMOR_SLOT] ?? Armor.NONE, hurt: false, healing: 0,
+  quick: 0, quickDone: false, quickLatch: false, cookTicks: 0,
   scopeTicks: 0, dashTicks: 0, dashCooldown: 0, dashLatch: false, cooldown: 0, reloadTicks: 0, triggerLatch: false,
 });
 
@@ -129,7 +138,7 @@ function updateDash(s: SimState, held: boolean, yaw: number): void {
   }
   const pressed = held && !s.dashLatch;
   s.dashLatch = held;
-  if (!pressed || armOf(s) !== Arm.KATANA || s.dashCooldown > 0) { return; }
+  if (!pressed || s.quick > 0 || armOf(s) !== Arm.KATANA || s.dashCooldown > 0) { return; }
   if (s.slideTicks > 0) { endSlide(s); }
   const speed = DASH_SPEED * armorOf(s.armor).speed;
   s.vx = -Math.sin(yaw) * speed;
@@ -237,8 +246,10 @@ export const ammoOf = (s: SimState, slot: number): number =>
   slot === Slot.PRIMARY ? s.primaryAmmo : slot === Slot.SECONDARY ? s.secondaryAmmo : slot === Slot.UTILITY ? s.utilities : 0;
 
 export const loadoutOf = (s: SimState): Loadout => [s.primary, s.secondary, s.melee, s.utility, s.armor];
+/** Slot of the weapon in hand, which a quick key may have borrowed. */
+export const handOf = (s: SimState): number => s.quick || s.slot;
 /** Index of the weapon in hand. */
-export const armOf = (s: SimState): number => loadoutOf(s)[s.slot] ?? s.primary;
+export const armOf = (s: SimState): number => loadoutOf(s)[handOf(s)] ?? s.primary;
 /** True once the sight of the weapon in hand is at the eye. */
 export const isScoped = (s: SimState): boolean => s.scopeTicks >= SCOPE_TICKS;
 
@@ -250,51 +261,101 @@ function setAmmo(s: SimState, slot: number, value: number): void {
 
 function stepWeapons(s: SimState, cmd: Command): Action | null {
   if (s.cooldown > 0) { s.cooldown--; }
+  if (s.frozen) { s.quick = 0; s.cookTicks = 0; }
+  // A live grenade has to leave the hand before anything else can be taken out.
+  if (s.cookTicks > 0) { return stepCooking(s, cmd.buttons); }
   if (cmd.slot !== s.slot && cmd.slot >= 0 && cmd.slot < SLOT_COUNT) {
     s.slot = cmd.slot;
-    s.reloadTicks = 0;
-    s.scopeTicks = 0;
-    s.healing = 0;
+    putAway(s, 0);
     s.cooldown = Math.max(s.cooldown, SWITCH_TICKS);
   }
+  stepQuick(s, cmd.buttons);
+
   const arm = armOf(s);
   const weapon = WEAPONS[arm]!;
   if (s.reloadTicks > 0) {
     s.reloadTicks--;
-    if (s.reloadTicks === 0) { setAmmo(s, s.slot, weapon.magazine); }
+    if (s.reloadTicks === 0) { setAmmo(s, handOf(s), weapon.magazine); }
   }
 
   const aiming = weapon.zoom > 1 && s.reloadTicks === 0 && !s.frozen && has(cmd.buttons, Button.AIM);
   s.scopeTicks = aiming ? Math.min(SCOPE_TICKS, s.scopeTicks + 1) : 0;
 
   const trigger = has(cmd.buttons, Button.FIRE);
-  const pressed = trigger && (weapon.automatic || !s.triggerLatch);
+  const pressed = s.quick > 0 ? !s.quickDone : trigger && (weapon.automatic || !s.triggerLatch);
   if (!trigger) { s.triggerLatch = false; }
   if (weapon.kind === "heal") { return stepHealing(s, arm, pressed); }
   if (s.frozen || s.reloadTicks > 0) { return null; }
 
-  const ammo = ammoOf(s, s.slot);
+  const ammo = ammoOf(s, handOf(s));
   if (weapon.reloadTicks > 0 && ammo < weapon.magazine && (has(cmd.buttons, Button.RELOAD) || ammo === 0)) {
     s.reloadTicks = weapon.reloadTicks;
     return null;
   }
   if (!pressed || s.cooldown > 0) { return null; }
-  if (weapon.kind !== "melee") {
-    if (ammo === 0) { return null; }
-    setAmmo(s, s.slot, ammo - 1);
-  }
-  s.triggerLatch = true;
+  if (weapon.kind !== "melee" && ammo === 0) { return null; }
+  markUsed(s);
+  if (arm === Arm.GRENADE) { s.cookTicks = 1; return null; }
+  return attackWith(s, arm);
+}
+
+/** Uses up one round and starts the cooldown. */
+function attackWith(s: SimState, arm: number): Action {
+  const weapon = WEAPONS[arm]!;
+  if (weapon.kind !== "melee") { setAmmo(s, handOf(s), ammoOf(s, handOf(s)) - 1); }
   s.cooldown = weapon.cooldownTicks;
   s.shotSeq = (s.shotSeq + 1) & 0xffff;
   return { kind: weapon.kind, arm, seq: s.shotSeq };
 }
 
+/** One press of the trigger, or of a quick key, has been answered. */
+function markUsed(s: SimState): void {
+  if (s.quick > 0) { s.quickDone = true; } else { s.triggerLatch = true; }
+}
+
+/** Takes something else in hand for a moment (`quick` is a slot), or nothing (0). Whatever was going on stops. */
+function putAway(s: SimState, quick: number): void {
+  s.quick = quick;
+  s.quickDone = false;
+  s.reloadTicks = 0;
+  s.scopeTicks = 0;
+  s.healing = 0;
+}
+
+/**
+ * The quick keys. The borrowed weapon strikes as soon as the cooldown allows, and the old one
+ * is back once the cooldown after that is over, so a quick attack is never faster than a normal one.
+ */
+function stepQuick(s: SimState, buttons: number): void {
+  if (!has(buttons, Button.QUICK_UTILITY)) { s.quickLatch = false; }
+  if (s.frozen) { return; }
+  if (s.quick > 0 && s.quickDone && s.cooldown === 0 && s.healing === 0) { s.quick = 0; }
+  // Shooting calls off a quick first-aid kit.
+  if (s.quick > 0 && s.healing > 0 && has(buttons, Button.FIRE) && !s.triggerLatch) { putAway(s, 0); }
+
+  if (has(buttons, Button.QUICK_MELEE) && s.quick !== Slot.MELEE) { putAway(s, Slot.MELEE); return; }
+  const wanted = has(buttons, Button.QUICK_UTILITY) && !s.quickLatch;
+  if (!wanted || s.quick > 0 || s.healing > 0) { return; }
+  s.quickLatch = true;
+  const useful = s.utilities > 0 && (WEAPONS[s.utility]!.kind !== "heal" || s.hurt);
+  if (useful) { putAway(s, Slot.UTILITY); }
+}
+
+/** Holds a live grenade until the button is released, or until it goes off in the hand. */
+function stepCooking(s: SimState, buttons: number): Action | null {
+  const held = has(buttons, s.quick > 0 ? Button.QUICK_UTILITY : Button.FIRE);
+  if (held && s.cookTicks < GRENADE_FUSE_TICKS) { s.cookTicks++; return null; }
+  const fuse = GRENADE_FUSE_TICKS - s.cookTicks;
+  s.cookTicks = 0;
+  return { ...attackWith(s, Arm.GRENADE), fuse };
+}
+
 /** Goes on by itself once started. The player may walk meanwhile, but not shoot. The server adds the HP. */
 function stepHealing(s: SimState, arm: number, pressed: boolean): Action | null {
-  if (s.frozen || !s.hurt || s.utilities === 0) { s.healing = 0; return null; }
+  if (s.frozen || !s.hurt || s.utilities === 0) { s.healing = 0; s.quickDone = true; return null; }
   if (s.healing === 0) {
     if (!pressed || s.cooldown > 0) { return null; }
-    s.triggerLatch = true;
+    markUsed(s);
   }
   // Counted in whole ticks, so that adding up fractions cannot make it a tick late.
   const done = Math.round(s.healing * HEAL_TICKS) + 1;

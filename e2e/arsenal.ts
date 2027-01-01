@@ -125,6 +125,24 @@ try {
     await shoot(a, `armor-${armor}`);
   }
 
+  await stage(Arm.RIFLE, 2.4);
+  await a.keyboard.press("KeyF");
+  await a.waitForTimeout(40);
+  await shoot(a, "quick-melee");
+  await a.waitForTimeout(700);
+  check("F stabs and gives the rifle back", hpOf(idB) === 50 && (await sim(a)).quick === 0, hpOf(idB));
+  await stage(Arm.RIFLE, 9);
+  await a.keyboard.down("KeyG");
+  await a.waitForTimeout(1900);
+  await shoot(a, "quick-grenade-held");
+  check("G starts the fuse", (await sim(a)).cookTicks > 90, (await sim(a)).cookTicks);
+  await a.keyboard.up("KeyG");
+  await a.waitForFunction(() => (window as any).__duel.room.state.grenades.size === 1, undefined, { timeout: 1000 });
+  const released = Date.now();
+  await a.waitForFunction(() => (window as any).__duel.room.state.grenades.size === 0, undefined, { timeout: 3000 });
+  check("it goes off with what is left of three seconds", Date.now() - released < 1400, Date.now() - released);
+  check("prediction matches the server", (await sim(a)).drift < 0.05);
+
   await stage(Arm.MEDKIT, 9);
   await shoot(a, "medkit-1-held");
   room.state.players.get(idA).assign({ hp: 45, hurt: true, armor: Armor.HEAVY });

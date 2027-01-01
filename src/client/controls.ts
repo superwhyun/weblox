@@ -7,6 +7,7 @@ const KEYS: Record<string, number> = {
   KeyW: Button.FORWARD, ArrowUp: Button.FORWARD, KeyS: Button.BACK, ArrowDown: Button.BACK,
   KeyA: Button.LEFT, ArrowLeft: Button.LEFT, KeyD: Button.RIGHT, ArrowRight: Button.RIGHT,
   Space: Button.JUMP, ShiftLeft: Button.SLIDE, KeyC: Button.SLIDE, KeyR: Button.RELOAD,
+  KeyF: Button.QUICK_MELEE, KeyG: Button.QUICK_UTILITY,
 };
 const RADIANS_PER_PIXEL = 0.0022;
 const MAX_PITCH = Math.PI / 2 - 0.02;

@@ -57,7 +57,7 @@ export const WEAPONS: readonly WeaponSpec[] = [
     spread: 0, moveSpread: 0, airSpread: 0, kick: 0,
   },
   {
-    label: "수류탄", role: "던져서 폭발, 라운드당 1개", slot: Slot.UTILITY, pellets: 1, zoom: 1, scoped: false, kind: "grenade", automatic: false, damage: 95, headMultiplier: 1, range: 0,
+    label: "수류탄", role: "누르면 3초 신관, 떼면 던짐", slot: Slot.UTILITY, pellets: 1, zoom: 1, scoped: false, kind: "grenade", automatic: false, damage: 95, headMultiplier: 1, range: 0,
     cooldownTicks: ticks(0.6), magazine: 1, reloadTicks: 0,
     spread: 0, moveSpread: 0, airSpread: 0, kick: 0,
   },
@@ -102,6 +102,9 @@ export const WEAPONS: readonly WeaponSpec[] = [
     spread: 0, moveSpread: 0, airSpread: 0, kick: 0,
   },
 ];
+
+/** The fuse of a grenade burns from the moment the button goes down, in the hand or in the air. */
+export const GRENADE_FUSE_TICKS = ticks(3);
 
 /** The first-aid kit: one press starts it, and a hit or a weapon change stops it without using it up. */
 export const HEAL_TICKS = ticks(2.5);

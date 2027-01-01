@@ -6,7 +6,7 @@ import { GRAVITY, MAX_HP, TICK_RATE } from "../../shared/constants.ts";
 import { ROCKET_SPEED, smokeBetween, THROW_LIFT, THROW_SPEED } from "../../shared/grenade.ts";
 import { ammoOf, eyeOf, isScoped, loadoutOf, type Command, type SimState } from "../../shared/player.ts";
 import { directionFrom, type Vec3 } from "../../shared/vec.ts";
-import { Arm, HEAL_AMOUNT, Slot, WEAPONS } from "../../shared/weapons.ts";
+import { Arm, GRENADE_FUSE_TICKS, HEAL_AMOUNT, Slot, WEAPONS } from "../../shared/weapons.ts";
 import type { NavGrid } from "./NavGrid.ts";
 import type { Skill } from "./skills.ts";
 
@@ -53,6 +53,10 @@ const STUCK_TICKS = 30;
 const SLIDE_HOLD_TICKS = 35;
 const GRENADE_MIN = 7;
 const GRENADE_MAX = 16;
+/** Time left on a grenade after it lands. Short enough to leave no time to run. */
+const GRENADE_REST_TICKS = 12;
+/** Never holds a grenade longer than this, whatever the aim looks like. */
+const COOK_LIMIT = GRENADE_FUSE_TICKS - 40;
 
 const wrap = (angle: number): number => Math.atan2(Math.sin(angle), Math.cos(angle));
 const flat = (a: Vec3, b: Vec3): number => Math.hypot(a.x - b.x, a.z - b.z);
@@ -72,14 +76,17 @@ function keysToward(dx: number, dz: number, yaw: number): number {
     | (right > threshold ? Button.RIGHT : right < -threshold ? Button.LEFT : 0);
 }
 
+const airTimeOf = (pitch: number): number => {
+  const vy = Math.sin(pitch) * THROW_SPEED + THROW_LIFT;
+  return (vy + Math.sqrt(vy * vy + 2 * GRAVITY * 1.6)) / GRAVITY;
+};
+
 /** Pitch that lands a grenade closest to `distance`, ignoring bounces. */
 function lobPitch(distance: number): number {
   let best = 0;
   let bestMiss = Infinity;
   for (let pitch = -0.4; pitch <= 0.7; pitch += 0.05) {
-    const vy = Math.sin(pitch) * THROW_SPEED + THROW_LIFT;
-    const airTime = (vy + Math.sqrt(vy * vy + 2 * GRAVITY * 1.6)) / GRAVITY;
-    const miss = Math.abs(Math.cos(pitch) * THROW_SPEED * airTime - distance);
+    const miss = Math.abs(Math.cos(pitch) * THROW_SPEED * airTimeOf(pitch) - distance);
     if (miss < bestMiss) { best = pitch; bestMiss = miss; }
   }
   return best;
@@ -142,10 +149,12 @@ export class BotBrain {
       this.seenTicks++;
       this.lostTicks = 0;
       this.lastKnown = { x: foe.x, y: foe.y, z: foe.z };
+      if (self.cookTicks > 0) { return this.finishThrow(self, true); }
       return this.shouldHide(self, foe) ? this.throwSmoke(self, foe) : this.fight(self, foe);
     }
     this.seenTicks = 0;
     this.lostTicks++;
+    if (self.cookTicks > 0) { return this.finishThrow(self, false); }
     if (this.shouldHeal(self, hp)) { return this.heal(self); }
     return this.shouldThrow(self) ? this.throwGrenade(self) : this.search(self);
   }
@@ -309,6 +318,16 @@ export class BotBrain {
 
   private throwGrenade(self: SimState): Command {
     return this.lob(self, this.lastKnown!, flat(self, this.lastKnown!));
+  }
+
+  /** Keeps the live grenade in hand so that it goes off soon after landing, or throws at once when seen. */
+  private finishThrow(self: SimState, seen: boolean): Command {
+    const target = this.lastKnown ?? { x: self.x - Math.sin(this.yaw) * GRENADE_MAX, y: self.y, z: self.z - Math.cos(this.yaw) * GRENADE_MAX };
+    const pitch = lobPitch(flat(self, target));
+    const offBy = this.turnTo(yawTo(self, target), pitch);
+    const ripe = seen || self.cookTicks >= GRENADE_FUSE_TICKS - GRENADE_REST_TICKS - airTimeOf(pitch) * TICK_RATE;
+    const letGo = (ripe && offBy < 0.05) || self.cookTicks >= COOK_LIMIT;
+    return this.command(letGo ? 0 : Button.FIRE, Slot.UTILITY);
   }
 
   /** Only when nothing of it would go to waste. Seeing the opponent ends it, because fighting needs a weapon in hand. */

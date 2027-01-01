@@ -6,7 +6,7 @@ import { ALL_BUTTONS } from "../shared/buttons.ts";
 import { blastDamage, resolveShots, type ShotResult, type TargetPose } from "../shared/combat.ts";
 import { MAX_HP, MAX_REWIND_MS, PATCH_MS, RECONNECT_SECONDS, TICK_RATE } from "../shared/constants.ts";
 import {
-  BLAST_RADIUS, launchRocket, ROCKET_BLAST_RADIUS, SELF_DAMAGE_SCALE, SMOKE_TICKS, stepGrenade, stepRocket, throwGrenade, type GrenadeBody,
+  BLAST_RADIUS, dropGrenade, launchRocket, ROCKET_BLAST_RADIUS, SELF_DAMAGE_SCALE, SMOKE_TICKS, stepGrenade, stepRocket, throwGrenade, type GrenadeBody,
 } from "../shared/grenade.ts";
 import {
   advanceMatch, forfeitTo, isContested, matchWinner, newMatch, startMatch, type Match, type Seats, type Team,
@@ -190,7 +190,7 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
       player.hurt = player.hp < MAX_HP;
       return;
     }
-    if (action.kind === "grenade" || action.kind === "rocket") { this.launch(id, player, action.arm); return; }
+    if (action.kind === "grenade" || action.kind === "rocket") { this.launch(id, player, action); return; }
     const [victimId, victim] = this.opponentOf(id);
     const pose = victim?.alive ? this.poseSeenBy(id, victim) : null;
     const shots = resolveShots(player, player.yaw, player.pitch, action, pose, ARENA);
@@ -203,14 +203,17 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
     this.broadcast("shot", { by, arm, from, to } satisfies ServerMessages["shot"], { except: this.clients.get(by) });
   }
 
-  private launch(ownerId: string, player: Player, arm: number) {
+  private launch(ownerId: string, player: Player, { arm, fuse }: Action) {
     const { yaw, pitch } = player;
-    const body = arm === Arm.LAUNCHER ? launchRocket(player, yaw, pitch) : throwGrenade(player, yaw, pitch, arm);
-    const at = { x: body.x, y: body.y, z: body.z };
+    const body = arm === Arm.LAUNCHER ? launchRocket(player, yaw, pitch) : throwGrenade(player, yaw, pitch, arm, fuse);
+    this.release(ownerId, player, arm, body);
+    if (arm === Arm.LAUNCHER) { this.announce(ownerId, arm, { x: body.x, y: body.y, z: body.z }, []); }
+  }
+
+  private release(ownerId: string, { yaw, pitch }: Player, arm: number, body: GrenadeBody) {
     const key = String(this.nextGrenadeId++);
     this.flying.set(key, { ownerId, arm, body });
-    this.state.grenades.set(key, new Grenade().assign({ ...at, arm, yaw, pitch }));
-    if (arm === Arm.LAUNCHER) { this.announce(ownerId, arm, at, []); }
+    this.state.grenades.set(key, new Grenade().assign({ x: body.x, y: body.y, z: body.z, arm, yaw, pitch }));
   }
 
   /** The target as the shooter saw it on screen, which makes up for network delay. */
@@ -280,6 +283,10 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
       victim.hurt = true;
       victim.healing = 0;
       victim.alive = victim.hp > 0;
+      if (!victim.alive && victim.cookTicks > 0) {
+        this.release(hit.victimId, victim, Arm.GRENADE, dropGrenade(victim));
+        victim.cookTicks = 0;
+      }
       if (hit.attackerId !== hit.victimId) {
         this.clients.get(hit.attackerId)?.send("hit", {
           damage: lost, head: hit.head, killed: !victim.alive, at: hit.at,

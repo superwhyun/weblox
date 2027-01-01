@@ -106,6 +106,8 @@ export class ViewModel {
   }
 
   fire(arm: number): void {
+    // A quick key swaps and strikes at once, so the swap must not cancel the swing.
+    if (arm !== this.arm) { this.arm = arm; this.sinceShot = 1; this.draw = 0; this.kick = 0; }
     if (!MUZZLE[arm]) { this.swing = 1; return; }
     this.kick = HEAVY.has(arm) ? 2.2 : 1;
     this.sinceShot = 0;
@@ -139,10 +141,11 @@ export class ViewModel {
     const smash = p.arm === Arm.HAMMER ? this.swing : 0;
     const thrown = ["grenade", "heal"].includes(WEAPONS[p.arm]!.kind);
     const toss = thrown ? this.swing : 0;
+    const ready = Math.min(1, p.cooking * 20);
     this.holder.position.set(
       rig.rest.x + Math.sin(this.bob) * walk - this.sway.x - mend * 0.16 - strike * 0.26 - smash * 0.14,
-      rig.rest.y + Math.abs(Math.cos(this.bob)) * walk + this.sway.y - this.draw * 0.3 - dip * 0.05 - mend * (0.01 + 0.012 * Math.sin(p.healing * 60)) + toss * 0.12 + strike * 0.05 + smash * 0.06,
-      rig.rest.z + this.kick * 0.05 - strike * 0.12 - toss * 0.16 - smash * 0.1,
+      rig.rest.y + Math.abs(Math.cos(this.bob)) * walk + this.sway.y - this.draw * 0.3 - dip * 0.05 - mend * (0.01 + 0.012 * Math.sin(p.healing * 60)) + toss * 0.12 + ready * (0.05 + 0.004 * Math.sin(p.cooking * 160)) + strike * 0.05 + smash * 0.06,
+      rig.rest.z + this.kick * 0.05 - strike * 0.12 - toss * 0.16 + ready * 0.06 - smash * 0.1,
     );
     this.holder.rotation.set(
       rig.tilt.x + this.kick * 0.07 + dip * 0.3 - this.draw * 0.6 - toss * 0.5 - strike * 0.3 - smash * 1.25,
