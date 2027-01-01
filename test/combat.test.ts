@@ -41,8 +41,21 @@ describe("shots", () => {
   });
 
   test("the knife reaches close targets only", () => {
-    expect(resolveShot(shooter, 0, 0, knife, target(-2), [FLOOR])).toMatchObject({ hit: true, damage: 50 });
+    expect(resolveShot(shooter, 0, 0, knife, target(-2), [FLOOR])).toMatchObject({ hit: true, damage: 40 });
     expect(resolveShot(shooter, 0, 0, knife, target(-5), [FLOOR]).hit).toBe(false);
+  });
+
+  test("a stab is deadly from behind only, and a slash never is", () => {
+    const stab = { ...knife, stab: true } as const;
+    // The shooter stands at the origin and looks along -Z. Yaw 0 means the target looks the same way, showing its back.
+    const at = (yaw: number, action: typeof knife | typeof stab = stab) =>
+      resolveShot(shooter, 0, 0, action, { ...target(-2), yaw }, [FLOOR]).damage;
+    const degrees = (d: number) => (d / 180) * Math.PI;
+    for (const d of [0, 55, -55, 360, -360]) { expect(at(degrees(d)), `${d}`).toBe(150); }
+    for (const d of [65, -65, 90, 180, -180]) { expect(at(degrees(d)), `${d}`).toBe(40); }
+    expect(at(0, knife)).toBe(40);
+    expect(resolveShot(shooter, 0, 0, stab, target(-2), [FLOOR]).damage).toBe(40);
+    expect(resolveShot(shooter, 0, 0, { ...stab, arm: Arm.HAMMER }, { ...target(-2), yaw: 0 }, [FLOOR]).damage).toBe(80);
   });
 
   test("a ray parallel to a face misses a box it does not enter", () => {

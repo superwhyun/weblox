@@ -85,7 +85,7 @@ export class ThreeView implements GameView {
   }
 
   look(dx: number, dy: number): void { this.hands.look(dx, dy); }
-  attack(arm: number): void { this.hands.fire(arm); }
+  attack(arm: number, stab = false): void { this.hands.fire(arm, stab); }
   playerAttack(id: string, arm: number): void { this.avatars.get(id)?.attack(arm); }
   tracer(from: Vec3, to: Vec3): void { this.effects.tracer(from, to); }
   damage(at: Vec3, amount: number, kind: "body" | "head" | "kill"): void { this.effects.damage(at, amount, kind); }

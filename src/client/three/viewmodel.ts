@@ -93,6 +93,7 @@ export class ViewModel {
   private kick = 0;
   private draw = 0;
   private swing = 0;
+  private stabbing = false;
   /** Seconds since the last shot, which drives the pump of the shotgun. */
   private sinceShot = 1;
   private bob = 0;
@@ -105,7 +106,8 @@ export class ViewModel {
     this.scene.add(this.holder);
   }
 
-  fire(arm: number): void {
+  fire(arm: number, stab = false): void {
+    this.stabbing = stab;
     // A quick key swaps and strikes at once, so the swap must not cancel the swing.
     if (arm !== this.arm) { this.arm = arm; this.sinceShot = 1; this.draw = 0; this.kick = 0; }
     if (!MUZZLE[arm]) { this.swing = 1; return; }
@@ -137,18 +139,19 @@ export class ViewModel {
     const dip = Math.sin(Math.PI * p.reloading);
     // Brings the kit to the middle and rubs it in.
     const mend = Math.min(1, p.healing * 8);
-    const strike = p.arm === Arm.KNIFE || p.arm === Arm.KATANA ? this.swing : 0;
+    const strike = !this.stabbing && (p.arm === Arm.KNIFE || p.arm === Arm.KATANA) ? this.swing : 0;
+    const stab = this.stabbing && p.arm === Arm.KNIFE ? this.swing : 0;
     const smash = p.arm === Arm.HAMMER ? this.swing : 0;
     const thrown = ["grenade", "heal"].includes(WEAPONS[p.arm]!.kind);
     const toss = thrown ? this.swing : 0;
     const ready = Math.min(1, p.cooking * 20);
     this.holder.position.set(
-      rig.rest.x + Math.sin(this.bob) * walk - this.sway.x - mend * 0.16 - strike * 0.26 - smash * 0.14,
+      rig.rest.x + Math.sin(this.bob) * walk - this.sway.x - mend * 0.16 - stab * 0.15 - strike * 0.26 - smash * 0.14,
       rig.rest.y + Math.abs(Math.cos(this.bob)) * walk + this.sway.y - this.draw * 0.3 - dip * 0.05 - mend * (0.01 + 0.012 * Math.sin(p.healing * 60)) + toss * 0.12 + ready * (0.05 + 0.004 * Math.sin(p.cooking * 160)) + strike * 0.05 + smash * 0.06,
-      rig.rest.z + this.kick * 0.05 - strike * 0.12 - toss * 0.16 + ready * 0.06 - smash * 0.1,
+      rig.rest.z + this.kick * 0.05 - stab * 0.2 - strike * 0.12 - toss * 0.16 + ready * 0.06 - smash * 0.1,
     );
     this.holder.rotation.set(
-      rig.tilt.x + this.kick * 0.07 + dip * 0.3 - this.draw * 0.6 - toss * 0.5 - strike * 0.3 - smash * 1.25,
+      rig.tilt.x + this.kick * 0.07 + dip * 0.3 - this.draw * 0.6 - toss * 0.5 - stab * 0.75 - strike * 0.3 - smash * 1.25,
       rig.tilt.y + strike * 1.1 + dip * 0.12,
       rig.tilt.z - dip * 0.28 + strike * 0.7,
     );

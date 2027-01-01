@@ -67,7 +67,7 @@ export interface GameView {
   /** Mouse movement, for weapon sway. */
   look(dx: number, dy: number): void;
   /** Plays the local player's attack animation. */
-  attack(arm: number): void;
+  attack(arm: number, stab?: boolean): void;
   /** The same for another player. */
   playerAttack(id: string, arm: number): void;
   tracer(from: Vec3, to: Vec3): void;

@@ -84,6 +84,8 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
 
   async onCreate(options?: { bot?: unknown }) {
     this.rewind.attachAll(this.state.players, { fields: ["x", "y", "z", "height"] });
+    // Held instead of blended, because halfway between 359 and 1 degrees is not 180.
+    this.rewind.attachAll(this.state.players, { fields: ["yaw"], interpolate: "step" });
     this.setFixedTimestep((ctx) => this.step(ctx), TICK_RATE);
     if (isBotLevel(options?.bot)) { this.addBot(options.bot); }
     // Only people holding the invite link can get in.
@@ -222,7 +224,7 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
     const seen = this.rewind.lastSeenBy(shooterId);
     return {
       x: seen.value(target, "x"), y: seen.value(target, "y"), z: seen.value(target, "z"),
-      height: seen.value(target, "height"),
+      height: seen.value(target, "height"), yaw: seen.value(target, "yaw"),
     };
   }
 

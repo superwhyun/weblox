@@ -65,7 +65,7 @@ export const SIM_FIELDS = [
 
 export interface Command { buttons: number; yaw: number; pitch: number; slot: number; }
 
-export type Action = { kind: WeaponSpec["kind"]; arm: number; seq: number; /** Ticks left on a grenade when it leaves the hand. */ fuse?: number };
+export type Action = { kind: WeaponSpec["kind"]; arm: number; seq: number; /** Ticks left on a grenade when it leaves the hand. */ fuse?: number; /** The second attack of the knife. */ stab?: true };
 
 export const eyeOf = (s: Vec3 & { height: number }): Vec3 =>
   ({ x: s.x, y: s.y + s.height - EYE_OFFSET, z: s.z });
@@ -282,7 +282,8 @@ function stepWeapons(s: SimState, cmd: Command): Action | null {
   s.scopeTicks = aiming ? Math.min(SCOPE_TICKS, s.scopeTicks + 1) : 0;
 
   const trigger = has(cmd.buttons, Button.FIRE);
-  const pressed = s.quick > 0 ? !s.quickDone : trigger && (weapon.automatic || !s.triggerLatch);
+  const stab = weapon.backstab !== undefined && s.quick === 0 && !trigger && has(cmd.buttons, Button.AIM);
+  const pressed = s.quick > 0 ? !s.quickDone : stab || (trigger && (weapon.automatic || !s.triggerLatch));
   if (!trigger) { s.triggerLatch = false; }
   if (weapon.kind === "heal") { return stepHealing(s, arm, pressed); }
   if (s.frozen || s.reloadTicks > 0) { return null; }
@@ -296,7 +297,8 @@ function stepWeapons(s: SimState, cmd: Command): Action | null {
   if (weapon.kind !== "melee" && ammo === 0) { return null; }
   markUsed(s);
   if (arm === Arm.GRENADE) { s.cookTicks = 1; return null; }
-  return attackWith(s, arm);
+  const action = attackWith(s, arm);
+  return stab ? { ...action, stab } : action;
 }
 
 /** Uses up one round and starts the cooldown. */

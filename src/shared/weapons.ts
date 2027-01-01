@@ -21,6 +21,8 @@ export interface WeaponSpec {
   automatic: boolean;
   /** Per bullet, per swing, or at the centre of an explosion. */
   damage: number;
+  /** A blade with this has a second attack on the right button, which deals this much from behind and `damage` otherwise. */
+  backstab?: number;
   /** Bullets per shot. */
   pellets: number;
   headMultiplier: number;
@@ -52,7 +54,7 @@ export const WEAPONS: readonly WeaponSpec[] = [
     spread: 0.002, moveSpread: 0.006, airSpread: 0.02, kick: 0.014,
   },
   {
-    label: "단검", role: "빠르게 두 번 베기", slot: Slot.MELEE, pellets: 1, zoom: 1, scoped: false, kind: "melee", automatic: true, damage: 50, headMultiplier: 1, range: 2.6,
+    label: "단검", role: "우클릭으로 등을 찌르면 150", slot: Slot.MELEE, pellets: 1, zoom: 1, scoped: false, kind: "melee", automatic: true, damage: 40, backstab: 150, headMultiplier: 1, range: 2.6,
     cooldownTicks: ticks(0.55), magazine: 0, reloadTicks: 0,
     spread: 0, moveSpread: 0, airSpread: 0, kick: 0,
   },
