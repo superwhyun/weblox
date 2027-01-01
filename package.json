@@ -18,7 +18,8 @@
     "test:e2e:bot": "tsx e2e/bot.ts",
     "test:e2e:leave": "tsx e2e/leave.ts",
     "test:e2e:arsenal": "tsx e2e/arsenal.ts",
-    "test:e2e:ranking": "tsx e2e/ranking.ts"
+    "test:e2e:ranking": "tsx e2e/ranking.ts",
+    "test:e2e:sounds": "tsx e2e/sounds.ts"
   },
   "dependencies": {
     "@colyseus/schema": "^5.0.53",
