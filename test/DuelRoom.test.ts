@@ -159,7 +159,7 @@ describe("DuelRoom", () => {
     send(ctx, 0, { buttons: Button.FIRE, pitch: -0.2 });
     await until("hit", () => hits.length > 0 && shots.length > 0);
     expect(hits).toHaveLength(1);
-    expect(hits[0].damage).toBeGreaterThan(50);
+    expect(hits[0].damage).toBeGreaterThan(30);
     expect(ctx.player(1).hp).toBe(Math.max(0, 100 - hits[0].damage));
     expect(shots[0]).toMatchObject({ arm: Arm.SHOTGUN });
     expect(shots[0].to).toHaveLength(8);

@@ -46,9 +46,9 @@ describe("shotgun", () => {
   test("fires once per press and is strong only up close", () => {
     expect(run(withPrimary(Arm.SHOTGUN), Button.FIRE, 120)).toHaveLength(1);
     const s = withPrimary(Arm.SHOTGUN);
-    expect(damageAt(s, Arm.SHOTGUN, 3, -0.2)).toBeGreaterThan(65);
-    expect(damageAt(s, Arm.SHOTGUN, 10, -0.06)).toBeLessThan(65);
-    expect(damageAt(s, Arm.SHOTGUN, 20, -0.03)).toBeLessThan(30);
+    expect(damageAt(s, Arm.SHOTGUN, 3, -0.2)).toBeGreaterThan(40);
+    expect(damageAt(s, Arm.SHOTGUN, 10, -0.06)).toBeLessThan(40);
+    expect(damageAt(s, Arm.SHOTGUN, 20, -0.03)).toBeLessThan(18);
   });
 });
 
