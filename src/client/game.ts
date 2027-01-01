@@ -1,13 +1,13 @@
 import { Callbacks, type Room } from "@colyseus/sdk";
 import { Predict } from "@colyseus/sdk/predict";
 import { ARENA, SPAWNS } from "../shared/arena.ts";
-import { resolveShot } from "../shared/combat.ts";
+import { resolveShots } from "../shared/combat.ts";
 import { EYE_OFFSET, INTERP_DELAY_MS } from "../shared/constants.ts";
 import type { ServerMessages } from "../shared/messages.ts";
-import { eyeOf, SIM_FIELDS, stepPlayer, type Action, type Command, type SimState } from "../shared/player.ts";
+import { ammoOf, armOf, eyeOf, isScoped, SIM_FIELDS, stepPlayer, type Action, type Command, type SimState } from "../shared/player.ts";
 import type { DuelState, Grenade, Player, PlayerInput } from "../shared/schema.ts";
 import { distance, type Vec3 } from "../shared/vec.ts";
-import { WEAPONS } from "../shared/weapons.ts";
+import { DEFAULT_LOADOUT, SCOPE_TICKS, WEAPONS } from "../shared/weapons.ts";
 import type { Controls } from "./controls.ts";
 import type { Hud } from "./hud.ts";
 import type { Sound } from "./sound.ts";
@@ -17,6 +17,7 @@ import type { CameraPose, GameView, HeldWeapon, PlayerPose } from "./view.ts";
 const TELEPORT_DISTANCE = 4;
 const STRIDE_METRES = 2.6;
 const SLIDE_TILT = 0.045;
+const SCOPE_ZOOM = 3.6;
 /**
  * Average gap between prediction and server, in metres, that points to a bug.
  * Dying causes one harmless jump, because the client hears about it half a round trip late.
@@ -75,9 +76,10 @@ export class Game {
     hud.update(this.room.state, this.self, this.foe(), this.sim, this.room.clock.smoothedRtt());
     view.drawFrame(dt, {
       camera: this.cameraPose(dt),
-      weapon: this.sim.alive ? this.heldWeapon() : null,
+      weapon: this.sim.alive && !isScoped(this.sim) ? this.heldWeapon() : null,
       players: this.otherPlayers(),
-      grenades: [...this.room.state.grenades].map(([id, g]) => ({ id, ...this.positionOf(g) })),
+      grenades: [...this.room.state.grenades].map(([id, g]) => ({ id, ...this.positionOf(g), arm: g.arm, yaw: g.yaw, pitch: g.pitch })),
+      smokes: [...this.room.state.smokes].map(([id, { x, y, z }]) => ({ id, x, y, z })),
     });
   }
 
@@ -100,7 +102,8 @@ export class Game {
     this.eyeY = soft ? eye + (this.eyeY - eye) * Math.exp(-22 * dt) : eye;
     const tilt = this.sim.slideTicks > 0 ? SLIDE_TILT : 0;
     this.roll += (tilt - this.roll) * Math.min(1, dt * 12);
-    return { x: at.x, y: this.eyeY, z: at.z, yaw: controls.yaw, pitch: controls.viewPitch, roll: this.roll };
+    controls.zoom = 1 + (SCOPE_ZOOM - 1) * (this.sim.alive ? this.sim.scopeTicks / SCOPE_TICKS : 0) ** 2;
+    return { zoom: controls.zoom, x: at.x, y: this.eyeY, z: at.z, yaw: controls.yaw, pitch: controls.viewPitch, roll: this.roll };
   }
 
   private otherPlayers(): PlayerPose[] {
@@ -110,15 +113,15 @@ export class Game {
         id, ...this.positionOf(p),
         yaw: this.predict.value(p, "yaw"), pitch: this.predict.value(p, "pitch"), height: this.predict.value(p, "height"),
         forward: -p.vx * Math.sin(p.yaw) - p.vz * Math.cos(p.yaw), right: p.vx * Math.cos(p.yaw) - p.vz * Math.sin(p.yaw),
-        grounded: p.grounded, sliding: p.slideTicks > 0, slot: p.slot, alive: p.alive,
+        grounded: p.grounded, sliding: p.slideTicks > 0, arm: [p.primary, p.secondary, p.melee, p.utility][p.slot] ?? DEFAULT_LOADOUT[0], alive: p.alive,
       }));
   }
 
   private heldWeapon(): HeldWeapon {
     const s = this.sim;
     return {
-      slot: s.slot, speed: Math.hypot(s.vx, s.vz), grounded: s.grounded, empty: s.grenades === 0,
-      reloading: s.reloadTicks > 0 ? 1 - s.reloadTicks / WEAPONS[s.slot]!.reloadTicks : 0,
+      arm: armOf(s), speed: Math.hypot(s.vx, s.vz), grounded: s.grounded, empty: ammoOf(s, s.slot) === 0,
+      reloading: s.reloadTicks > 0 ? 1 - s.reloadTicks / WEAPONS[armOf(s)]!.reloadTicks : 0,
     };
   }
 
@@ -137,16 +140,16 @@ export class Game {
   /** Immediate feedback for our own attack. Whether it hit is the server's call. */
   private onAttack(state: SimState, cmd: Command, action: Action): void {
     const { sound, controls, view } = this.deps;
-    view.attack(action.slot);
+    view.attack(action.arm);
     if (action.kind === "grenade") { sound.throwing(); return; }
-    sound.shot(action.slot);
-    controls.kick(WEAPONS[action.slot]!.kick);
-    if (action.kind === "melee") { return; }
-    const shot = resolveShot(state, cmd.yaw, cmd.pitch, action, null, ARENA);
+    sound.shot(action.arm);
+    controls.kick(WEAPONS[action.arm]!.kick);
+    if (action.kind !== "gun") { return; }
+    const shots = resolveShots(state, cmd.yaw, cmd.pitch, action, null, ARENA);
+    const { from } = shots[0]!;
     const right = { x: Math.cos(cmd.yaw), z: -Math.sin(cmd.yaw) };
-    const muzzle = { x: shot.from.x + right.x * 0.2, y: shot.from.y - 0.16, z: shot.from.z + right.z * 0.2 };
-    view.tracer(muzzle, shot.to);
-    view.impact(shot.to, "wall");
+    const muzzle = { x: from.x + right.x * 0.2, y: from.y - 0.16, z: from.z + right.z * 0.2 };
+    for (const { to } of shots) { view.tracer(muzzle, to); view.impact(to, "wall"); }
   }
 
   private volumeAt(p: Vec3): number { return Math.max(0.12, 1 - distance(p, this.sim) / 45); }
@@ -168,12 +171,10 @@ export class Game {
     callbacks.listen("secondsLeft", () => { if (this.room.state.phase === "countdown") { sound.beep(false); } });
 
     this.on("shot", (m) => {
-      sound.shot(m.slot, this.volumeAt(m.from) * 0.8);
-      view.playerAttack(m.by, m.slot);
-      if (WEAPONS[m.slot]!.kind === "gun") {
-        view.tracer({ ...m.from, y: m.from.y - 0.2 }, m.to);
-        view.impact(m.to, "wall");
-      }
+      sound.shot(m.arm, this.volumeAt(m.from) * 0.8);
+      view.playerAttack(m.by, m.arm);
+      if (WEAPONS[m.arm]!.kind !== "gun") { return; }
+      for (const to of m.to) { view.tracer({ ...m.from, y: m.from.y - 0.2 }, to); view.impact(to, "wall"); }
     });
     this.on("hit", (m) => {
       hud.hit(m.head, m.killed);
@@ -186,6 +187,6 @@ export class Game {
       hud.hurt(controls.yaw - bearing);
       sound.hurt();
     });
-    this.on("explosion", (m) => { view.explosion(m.at); sound.explosion(this.volumeAt(m.at)); });
+    this.on("explosion", (m) => { view.explosion(m.at, m.radius); sound.explosion(this.volumeAt(m.at)); });
   }
 }

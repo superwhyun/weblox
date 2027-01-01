@@ -3,10 +3,10 @@ import { Button } from "../../shared/buttons.ts";
 import { rayWorld } from "../../shared/collision.ts";
 import type { TargetPose } from "../../shared/combat.ts";
 import { GRAVITY, TICK_RATE } from "../../shared/constants.ts";
-import { THROW_LIFT, THROW_SPEED } from "../../shared/grenade.ts";
-import { ammoOf, eyeOf, type Command, type SimState } from "../../shared/player.ts";
+import { ROCKET_SPEED, smokeBetween, THROW_LIFT, THROW_SPEED } from "../../shared/grenade.ts";
+import { ammoOf, eyeOf, isScoped, loadoutOf, type Command, type SimState } from "../../shared/player.ts";
 import { directionFrom, type Vec3 } from "../../shared/vec.ts";
-import { Slot, WEAPONS } from "../../shared/weapons.ts";
+import { Arm, Slot, WEAPONS } from "../../shared/weapons.ts";
 import type { NavGrid } from "./NavGrid.ts";
 import type { Skill } from "./skills.ts";
 
@@ -23,9 +23,23 @@ export interface Foe extends TargetPose { vx: number; vz: number; alive: boolean
 const FIELD_OF_VIEW = Math.PI * 0.6;
 /** Closer than this, the bot notices the opponent in any direction. */
 const AWARE_DISTANCE = 3;
-const MELEE_DISTANCE = 2.2;
-const NEAR = 5;
-const FAR = 15;
+/** Closer than this, it sees someone even through smoke. */
+const TOUCHING_DISTANCE = 1.5;
+/** Share of a melee weapon's reach at which the bot starts to swing. */
+const MELEE_SHARE = 0.85;
+
+/** How a primary weapon is used: the distance to keep in a fight, and the distances at which it is worth firing. */
+interface Habit { near: number; far: number; min: number; max: number; }
+const DEFAULT_HABIT: Habit = { near: 5, far: 15, min: 0, max: Infinity };
+const HABITS: Partial<Record<number, Habit>> = {
+  [Arm.SHOTGUN]: { near: 0, far: 4, min: 0, max: 13 },
+  [Arm.SNIPER]: { near: 10, far: 28, min: 5, max: Infinity },
+  [Arm.LAUNCHER]: { near: 8, far: 18, min: 5, max: Infinity },
+};
+/** Keeps the bot from swapping weapons back and forth at the edge of a distance. */
+const SWAP_MARGIN = 1.5;
+const SMOKE_MIN = 6;
+const SMOKE_MAX = 22;
 const MEMORY_TICKS = 5 * TICK_RATE;
 const REPATH_TICKS = 12;
 const STUCK_TICKS = 30;
@@ -37,6 +51,8 @@ const wrap = (angle: number): number => Math.atan2(Math.sin(angle), Math.cos(ang
 const flat = (a: Vec3, b: Vec3): number => Math.hypot(a.x - b.x, a.z - b.z);
 const yawTo = (from: Vec3, to: Vec3): number => Math.atan2(-(to.x - from.x), -(to.z - from.z));
 const pitchTo = (from: Vec3, to: Vec3): number => Math.atan2(to.y - from.y, flat(from, to));
+
+const chestOf = (foe: Foe): Vec3 => ({ x: foe.x, y: foe.y + foe.height * 0.62, z: foe.z });
 
 /** Movement keys that carry a player facing `yaw` in a world direction. */
 function keysToward(dx: number, dz: number, yaw: number): number {
@@ -84,6 +100,7 @@ export class BotBrain {
   private strafe = 1;
   private strafeTicks = 0;
   private slideTicks = 0;
+  private smokes: readonly Vec3[] = [];
 
   constructor(
     private readonly skill: Skill,
@@ -110,13 +127,14 @@ export class BotBrain {
     this.repathIn = 0;
   }
 
-  think(self: SimState, foe: Foe | null): Command {
+  think(self: SimState, foe: Foe | null, smokes: readonly Vec3[] = []): Command {
+    this.smokes = smokes;
     const visible = foe !== null && foe.alive && this.canSee(self, foe);
     if (visible) {
       this.seenTicks++;
       this.lostTicks = 0;
       this.lastKnown = { x: foe.x, y: foe.y, z: foe.z };
-      return this.fight(self, foe);
+      return this.shouldHide(self, foe) ? this.throwSmoke(self, foe) : this.fight(self, foe);
     }
     this.seenTicks = 0;
     this.lostTicks++;
@@ -131,29 +149,43 @@ export class BotBrain {
       const point = { x: foe.x, y: foe.y + foe.height * part, z: foe.z };
       const d = Math.hypot(point.x - eye.x, point.y - eye.y, point.z - eye.z);
       const dir = { x: (point.x - eye.x) / d, y: (point.y - eye.y) / d, z: (point.z - eye.z) / d };
-      return rayWorld(eye, dir, d, this.boxes) >= d;
+      return rayWorld(eye, dir, d, this.boxes) >= d && (distance < TOUCHING_DISTANCE || !smokeBetween(eye, point, this.smokes));
     });
   }
 
   private fight(self: SimState, foe: Foe): Command {
     const distance = flat(self, foe);
     const slot = this.chooseWeapon(self, distance);
+    const arm = loadoutOf(self)[slot]!;
     const eye = eyeOf(self);
-    const chest = { x: foe.x, y: foe.y + foe.height * 0.62, z: foe.z };
+    const target = arm === Arm.LAUNCHER ? this.rocketTarget(eye, foe, distance) : chestOf(foe);
     this.wander(foe);
-    const offBy = this.turnTo(yawTo(eye, chest) + this.error.yaw, pitchTo(eye, chest) + this.error.pitch);
+    const offBy = this.turnTo(yawTo(eye, target) + this.error.yaw, pitchTo(eye, target) + this.error.pitch);
 
     let buttons = this.dance(self, foe, distance);
+    if (WEAPONS[arm]!.scoped) { buttons |= Button.AIM; }
     const ready = this.seenTicks >= this.skill.reactionTicks && offBy < 0.03 + 0.3 / Math.max(distance, 1);
-    if (ready && this.holdTrigger(self, slot)) { buttons |= Button.FIRE; }
+    if (ready && (!WEAPONS[arm]!.scoped || isScoped(self)) && this.holdTrigger(self, slot)) { buttons |= Button.FIRE; }
     return this.command(buttons, slot);
   }
 
   private chooseWeapon(self: SimState, distance: number): number {
-    if (distance < MELEE_DISTANCE) { return Slot.MELEE; }
-    if (self.rifleAmmo > 0) { return Slot.RIFLE; }
-    // A reload takes longer than drawing the pistol.
-    return self.pistolAmmo > 0 ? Slot.PISTOL : Slot.RIFLE;
+    const pointBlank = self.primary === Arm.SHOTGUN && self.primaryAmmo > 0;
+    if (distance < WEAPONS[self.melee]!.range * MELEE_SHARE && !pointBlank) { return Slot.MELEE; }
+    const { min, max } = HABITS[self.primary] ?? DEFAULT_HABIT;
+    const margin = self.slot === Slot.PRIMARY ? SWAP_MARGIN : 0;
+    if (self.primaryAmmo > 0 && distance >= min - margin && distance <= max + margin) { return Slot.PRIMARY; }
+    // A reload takes longer than drawing the secondary weapon.
+    return self.secondaryAmmo > 0 ? Slot.SECONDARY : Slot.PRIMARY;
+  }
+
+  /** Where the opponent will be when the rocket arrives. Aims at the floor, so that a near miss still hurts. */
+  private rocketTarget(eye: Vec3, foe: Foe, distance: number): Vec3 {
+    const time = distance / ROCKET_SPEED;
+    const ahead = { x: foe.x + foe.vx * time, y: foe.y + 0.2, z: foe.z + foe.vz * time };
+    const d = Math.hypot(ahead.x - eye.x, ahead.y - eye.y, ahead.z - eye.z);
+    const dir = { x: (ahead.x - eye.x) / d, y: (ahead.y - eye.y) / d, z: (ahead.z - eye.z) / d };
+    return rayWorld(eye, dir, d, this.boxes) >= d ? ahead : chestOf(foe);
   }
 
   /** Aim drifts to a new random offset a few times a second, like an unsteady hand. */
@@ -185,8 +217,8 @@ export class BotBrain {
     }
     this.burstTicks--;
     if (this.burstTicks <= 0) { this.pauseTicks = this.skill.pauseTicks; }
-    // The pistol needs the trigger released between shots.
-    return WEAPONS[slot]!.automatic || (self.cooldown === 0 && !self.triggerLatch);
+    // Other weapons need the trigger released between shots.
+    return WEAPONS[loadoutOf(self)[slot]!]!.automatic || (self.cooldown === 0 && !self.triggerLatch);
   }
 
   /** Strafes around the opponent while keeping a comfortable distance. */
@@ -197,7 +229,8 @@ export class BotBrain {
     }
     const dx = (foe.x - self.x) / Math.max(distance, 0.01);
     const dz = (foe.z - self.z) / Math.max(distance, 0.01);
-    const closing = distance > FAR ? 1 : distance < NEAR && distance > MELEE_DISTANCE ? -0.8 : 0;
+    const { near, far } = HABITS[self.primary] ?? DEFAULT_HABIT;
+    const closing = distance > far ? 1 : distance < near && distance > WEAPONS[self.melee]!.range * MELEE_SHARE ? -0.8 : 0;
     const keys = keysToward(-dz * this.strafe + dx * closing, dx * this.strafe + dz * closing, this.yaw);
     return keys | (this.chance(this.skill.jumpChance) ? Button.JUMP : 0);
   }
@@ -213,8 +246,9 @@ export class BotBrain {
     if (this.slideTicks > 0) { this.slideTicks--; buttons |= Button.SLIDE; }
     else if (flat(self, next) > 6 && this.chance(this.skill.slideChance)) { this.slideTicks = SLIDE_HOLD_TICKS; }
 
-    const slot = self.rifleAmmo < WEAPONS[Slot.RIFLE]!.magazine || self.pistolAmmo > 4 ? Slot.RIFLE : Slot.PISTOL;
-    if (this.lostTicks > TICK_RATE / 2 && ammoOf(self, slot) < WEAPONS[slot]!.magazine / 2) { buttons |= Button.RELOAD; }
+    const slot = self.primaryAmmo < WEAPONS[self.primary]!.magazine || self.secondaryAmmo > WEAPONS[self.secondary]!.magazine / 3
+      ? Slot.PRIMARY : Slot.SECONDARY;
+    if (this.lostTicks > TICK_RATE / 2 && ammoOf(self, slot) < WEAPONS[loadoutOf(self)[slot]!]!.magazine / 2) { buttons |= Button.RELOAD; }
     return this.command(buttons, slot);
   }
 
@@ -246,7 +280,7 @@ export class BotBrain {
   }
 
   private shouldThrow(self: SimState): boolean {
-    if (!this.skill.usesGrenade || self.frozen || self.grenades === 0 || !this.lastKnown) { return false; }
+    if (!this.skill.usesGrenade || self.utility !== Arm.GRENADE || self.frozen || self.utilities === 0 || !this.lastKnown) { return false; }
     const distance = flat(self, this.lastKnown);
     if (this.lostTicks < 15 || this.lostTicks > 2 * TICK_RATE || distance < GRENADE_MIN || distance > GRENADE_MAX) { return false; }
     // Throwing into a wall right in front would only hurt the bot itself.
@@ -255,10 +289,26 @@ export class BotBrain {
   }
 
   private throwGrenade(self: SimState): Command {
-    const target = this.lastKnown!;
-    const offBy = this.turnTo(yawTo(self, target), lobPitch(flat(self, target)));
-    const ready = offBy < 0.03 && self.slot === Slot.GRENADE && self.cooldown === 0;
-    return this.command(ready ? Button.FIRE : 0, Slot.GRENADE);
+    return this.lob(self, this.lastKnown!, flat(self, this.lastKnown!));
+  }
+
+  /** Smoke covers the moment when the main weapon has run dry. The launcher is dry after every shot, so there the other gun counts too. */
+  private shouldHide(self: SimState, foe: Foe): boolean {
+    const distance = flat(self, foe);
+    const dry = self.primaryAmmo === 0 && (self.primary !== Arm.LAUNCHER || self.secondaryAmmo === 0);
+    return this.skill.usesGrenade && self.utility === Arm.SMOKE && self.utilities > 0 && dry
+      && this.seenTicks >= this.skill.reactionTicks && distance > SMOKE_MIN && distance < SMOKE_MAX;
+  }
+
+  private throwSmoke(self: SimState, foe: Foe): Command {
+    const command = this.lob(self, foe, flat(self, foe) * 0.45);
+    return { ...command, buttons: command.buttons | this.dance(self, foe, flat(self, foe)) };
+  }
+
+  private lob(self: SimState, toward: Vec3, distance: number): Command {
+    const offBy = this.turnTo(yawTo(self, toward), lobPitch(distance));
+    const ready = offBy < 0.03 && self.slot === Slot.UTILITY && self.cooldown === 0;
+    return this.command(ready ? Button.FIRE : 0, Slot.UTILITY);
   }
 
   private chance(perSecond: number): boolean { return this.random() < perSecond / TICK_RATE; }

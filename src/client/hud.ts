@@ -1,7 +1,10 @@
 import { MAX_HP } from "../shared/constants.ts";
-import { ammoOf, type SimState } from "../shared/player.ts";
+import { ammoOf, isScoped, loadoutOf, type SimState } from "../shared/player.ts";
 import type { DuelState, Player } from "../shared/schema.ts";
-import { Slot, WEAPONS } from "../shared/weapons.ts";
+import { DEFAULT_LOADOUT, Slot, WEAPONS } from "../shared/weapons.ts";
+
+/** Screen distance per radian near the centre, as a share of the window height, for the normal field of view. */
+const PIXELS_PER_RADIAN = 0.55;
 
 export const byId = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -27,11 +30,14 @@ function bannerFor(state: DuelState, me: Player, foe: Player | undefined): [stri
 
 export class Hud {
   private readonly slots: HTMLLIElement[];
+  private readonly scope = document.createElement("div");
 
   constructor() {
-    this.slots = WEAPONS.map((w, i) => {
+    this.scope.className = "scope";
+    this.scope.hidden = true;
+    byId("hud").prepend(this.scope);
+    this.slots = DEFAULT_LOADOUT.map(() => {
       const li = document.createElement("li");
-      li.textContent = `${i + 1} ${w.label}`;
       byId("slots").append(li);
       return li;
     });
@@ -51,19 +57,25 @@ export class Hud {
     byId("hp-bar").style.transform = `scaleX(${me.hp / MAX_HP})`;
     byId("hp").parentElement!.classList.toggle("low", me.hp <= 30);
 
-    const weapon = WEAPONS[sim.slot]!;
+    const arms = loadoutOf(sim);
+    const weapon = WEAPONS[arms[sim.slot]!]!;
     const counted = weapon.kind !== "melee";
     setText(byId("ammo"), sim.reloadTicks > 0 ? "장전" : counted ? String(ammoOf(sim, sim.slot)) : "∞");
     setText(byId("ammo-max"), counted ? `/ ${weapon.magazine}` : "");
     this.slots.forEach((li, i) => {
+      setText(li, `${i + 1} ${WEAPONS[arms[i]!]!.label}`);
       li.classList.toggle("on", i === sim.slot);
-      li.classList.toggle("out", i === Slot.GRENADE && sim.grenades === 0);
+      li.classList.toggle("out", i === Slot.UTILITY && sim.utilities === 0);
     });
 
     const speed = Math.hypot(sim.vx, sim.vz);
     const gap = weapon.kind === "gun" ? 4 + (sim.grounded ? Math.min(speed, 7) * 0.9 : 14) : 3;
-    byId("crosshair").style.setProperty("--gap", `${gap}px`);
-    byId("crosshair").style.visibility = me.alive ? "visible" : "hidden";
+    // Wide guns show how wide. The rifle and the pistol are too precise for it to matter.
+    const wide = Math.max(0, weapon.spread - 0.01) * innerHeight * PIXELS_PER_RADIAN;
+    byId("crosshair").style.setProperty("--gap", `${gap + wide}px`);
+    const scoped = me.alive && isScoped(sim);
+    this.scope.hidden = !scoped;
+    byId("crosshair").style.visibility = me.alive && !scoped ? "visible" : "hidden";
 
     const [title, detail] = bannerFor(state, me, foe);
     const banner = byId("banner");

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { CROUCH_HEIGHT, STAND_HEIGHT } from "../../shared/constants.ts";
-import { Slot } from "../../shared/weapons.ts";
+import { Arm, WEAPONS } from "../../shared/weapons.ts";
 import type { PlayerPose } from "../view.ts";
 import { ANKLE, fighterParts, FOREARM, HIP_HEIGHT, NECK, SHIN, SHOULDER, THIGH, UPPER_ARM } from "./fighterParts.ts";
 import { createFlash } from "./flash.ts";
@@ -8,7 +8,10 @@ import { createWeapon, MUZZLE } from "./weapons.ts";
 
 const LOW_HIP = HIP_HEIGHT - (STAND_HEIGHT - CROUCH_HEIGHT);
 /** Small weapons are drawn a little larger than life, so that they can be told apart from afar. */
-const WEAPON_SCALE = [0.85, 1.05, 1.15, 1.3] as const;
+const WEAPON_SCALE: Record<number, number> = {
+  [Arm.RIFLE]: 0.85, [Arm.PISTOL]: 1.05, [Arm.KNIFE]: 1.15, [Arm.GRENADE]: 1.3, [Arm.SHOTGUN]: 0.9, [Arm.SNIPER]: 0.85,
+  [Arm.LAUNCHER]: 0.95, [Arm.SMG]: 1, [Arm.HAMMER]: 1.15, [Arm.SMOKE]: 1.3,
+};
 const DISTANT_INK = 0.5;
 const STRIDE = 0.4;
 const LIFT = 0.24;
@@ -20,10 +23,16 @@ const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
 /** Weapon and hand positions in front of the chest, measured from the middle of the shoulders. */
 const HOLDS: Record<number, Hold> = {
-  [Slot.RIFLE]: { weapon: v(0.08, -0.06, -0.2), turn: new THREE.Euler(), right: v(0.09, -0.13, -0.19), left: v(0.05, -0.1, -0.46) },
-  [Slot.PISTOL]: { weapon: v(0.04, 0, -0.45), turn: new THREE.Euler(), right: v(0.05, -0.05, -0.43), left: v(0.01, -0.09, -0.42) },
-  [Slot.MELEE]: { weapon: v(0.26, -0.1, -0.36), turn: new THREE.Euler(0.7, 0.2, 0), right: v(0.26, -0.13, -0.32), left: v(-0.24, -0.24, -0.24) },
-  [Slot.GRENADE]: { weapon: v(0.28, 0.02, -0.34), turn: new THREE.Euler(), right: v(0.29, -0.03, -0.31), left: v(-0.24, -0.2, -0.3) },
+  [Arm.RIFLE]: { weapon: v(0.08, -0.06, -0.2), turn: new THREE.Euler(), right: v(0.09, -0.13, -0.19), left: v(0.05, -0.1, -0.46) },
+  [Arm.PISTOL]: { weapon: v(0.04, 0, -0.45), turn: new THREE.Euler(), right: v(0.05, -0.05, -0.43), left: v(0.01, -0.09, -0.42) },
+  [Arm.KNIFE]: { weapon: v(0.26, -0.1, -0.36), turn: new THREE.Euler(0.7, 0.2, 0), right: v(0.26, -0.13, -0.32), left: v(-0.24, -0.24, -0.24) },
+  [Arm.GRENADE]: { weapon: v(0.28, 0.02, -0.34), turn: new THREE.Euler(), right: v(0.29, -0.03, -0.31), left: v(-0.24, -0.2, -0.3) },
+  [Arm.SHOTGUN]: { weapon: v(0.09, -0.08, -0.2), turn: new THREE.Euler(), right: v(0.1, -0.15, -0.19), left: v(0.06, -0.1, -0.48) },
+  [Arm.SNIPER]: { weapon: v(0.08, -0.06, -0.2), turn: new THREE.Euler(), right: v(0.09, -0.13, -0.19), left: v(0.04, -0.09, -0.48) },
+  [Arm.LAUNCHER]: { weapon: v(0.27, 0.04, -0.16), turn: new THREE.Euler(), right: v(0.28, -0.04, -0.15), left: v(0.24, -0.02, -0.38) },
+  [Arm.SMG]: { weapon: v(0.1, -0.06, -0.3), turn: new THREE.Euler(), right: v(0.11, -0.13, -0.28), left: v(0.07, -0.12, -0.46) },
+  [Arm.HAMMER]: { weapon: v(0.26, -0.12, -0.36), turn: new THREE.Euler(1, 0.15, 0), right: v(0.26, -0.14, -0.33), left: v(-0.24, -0.24, -0.24) },
+  [Arm.SMOKE]: { weapon: v(0.28, 0.02, -0.34), turn: new THREE.Euler(), right: v(0.29, -0.03, -0.31), left: v(-0.24, -0.2, -0.3) },
 };
 
 interface Limb { upper: THREE.Group; lower: THREE.Group; end: THREE.Group | null; }
@@ -65,7 +74,7 @@ export class Avatar {
   private readonly arms = new THREE.Group();
   private readonly legs: [Limb, Limb];
   private readonly hands: [Limb, Limb];
-  private readonly weapons = [0, 1, 2, 3].map((slot) => createWeapon(slot, DISTANT_INK).root);
+  private readonly weapons = WEAPONS.map((_, arm) => createWeapon(arm, DISTANT_INK).root);
   private readonly flash = createFlash(0.17, 77);
   private readonly feet = [v(-0.13, 0, 0), v(0.13, 0, 0)] as const;
   private stride = 0;
@@ -85,11 +94,11 @@ export class Avatar {
     this.head.position.y = NECK;
     this.arms.position.y = SHOULDER.y;
     for (const h of this.hands) { this.arms.add(h.upper, h.lower); }
-    this.weapons.forEach((w, slot) => {
-      const hold = HOLDS[slot]!;
+    this.weapons.forEach((w, arm) => {
+      const hold = HOLDS[arm]!;
       w.position.copy(hold.weapon);
       w.rotation.copy(hold.turn);
-      w.scale.setScalar(WEAPON_SCALE[slot]!);
+      w.scale.setScalar(WEAPON_SCALE[arm]!);
       this.arms.add(w);
     });
     this.arms.add(this.flash);
@@ -99,8 +108,8 @@ export class Avatar {
   }
 
   /** Muzzle flash or knife swing, when this player attacks. */
-  attack(slot: number): void {
-    if (MUZZLE[slot]) { this.flashLeft = 0.05; } else { this.strike = 1; }
+  attack(arm: number): void {
+    if (MUZZLE[arm]) { this.flashLeft = 0.05; } else { this.strike = 1; }
   }
 
   update(dt: number, p: PlayerPose, camera: THREE.Camera): void {
@@ -154,16 +163,16 @@ export class Avatar {
   private poseArms(dt: number, p: PlayerPose): void {
     this.strike *= Math.exp(-9 * dt);
     this.arms.rotation.set(p.pitch * 0.9 - this.torso.rotation.x, this.strike * 0.9, 0);
-    const hold = HOLDS[p.slot]!;
+    const hold = HOLDS[p.arm]!;
     const punch = -this.strike * 0.16;
     this.weapons.forEach((w, i) => {
-      w.visible = i === p.slot;
+      w.visible = i === p.arm;
       if (w.visible) { w.position.z = hold.weapon.z + punch; }
     });
     reach(this.hands[0], v(-SHOULDER.x, 0, 0), hold.left, UPPER_ARM, FOREARM, v(-0.8, -1, 0.2));
     reach(this.hands[1], v(SHOULDER.x, 0, 0), hold.right.clone().setZ(hold.right.z + punch), UPPER_ARM, FOREARM, v(1, -1, 0.3));
-    const muzzle = MUZZLE[p.slot];
-    if (muzzle) { this.flash.position.copy(hold.weapon).addScaledVector(muzzle, WEAPON_SCALE[p.slot]!); }
+    const muzzle = MUZZLE[p.arm];
+    if (muzzle) { this.flash.position.copy(hold.weapon).addScaledVector(muzzle, WEAPON_SCALE[p.arm]!); }
   }
 
   private faceCamera(camera: THREE.Camera): void {

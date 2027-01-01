@@ -109,7 +109,7 @@ try {
   await a.mouse.down();
   await a.waitForTimeout(120);
   await a.mouse.up();
-  check("a click fires one pistol shot", await a.evaluate(() => (window as any).__duel.game.sim.pistolAmmo) === 11);
+  check("a click fires one pistol shot", await a.evaluate(() => (window as any).__duel.game.sim.secondaryAmmo) === 11);
 
   await join(b, link, "영희");
   await b.click("#resume");

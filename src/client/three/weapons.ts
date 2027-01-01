@@ -1,70 +1,7 @@
 import * as THREE from "three";
-import { Slot } from "../../shared/weapons.ts";
-import { extrude, polygon } from "./geometry.ts";
-import { InkBatch, type InkOptions } from "./InkBatch.ts";
-import { INK, type RampName } from "./palette.ts";
-import { toonMaterial } from "./toon.ts";
-
-/**
- * Weapons are modelled in centimetres: f runs forward along the barrel, y runs up.
- * Most parts are side profiles cut from a slab with chamfered edges.
- */
-type Point = readonly [number, number];
-const CM = 0.01;
-const DARK: ReadonlySet<RampName> = new Set(["gunDark", "gunBlack"]);
-
-const materials = new Map<RampName, THREE.MeshLambertMaterial>();
-function weaponMaterial(name: RampName): THREE.MeshLambertMaterial {
-  const known = materials.get(name);
-  if (known) { return known; }
-  const material = toonMaterial(name, { brush: 0.1, brushScale: 16, gloss: DARK.has(name) ? 30 : 60 });
-  materials.set(name, material);
-  return material;
-}
-
-/** Builds one weapon part by part. `ink` scales every line, since the opponent's gun is seen from afar. */
-class Workbench {
-  private readonly batch: InkBatch;
-
-  constructor(private readonly ink: number) { this.batch = new InkBatch(ink < 1 ? 6 : 0.9, INK.gun); }
-
-  add(geometry: THREE.BufferGeometry, ramp: RampName, o: InkOptions = {}): this {
-    geometry.scale(CM, CM, CM).computeVertexNormals();
-    this.batch.add(geometry, weaponMaterial(ramp), {
-      color: DARK.has(ramp) ? INK.black : INK.gun, ...o,
-      outline: (o.outline ?? 2.8) * this.ink, crease: this.ink < 1 ? 0 : (o.crease ?? 1.2),
-    });
-    return this;
-  }
-
-  slab(ramp: RampName, outline: readonly Point[], width: number, bevel: number, o?: InkOptions, holes: readonly (readonly Point[])[] = [], x = 0): this {
-    return this.add(extrude(outline, width, bevel, holes).rotateY(Math.PI / 2).translate(x, 0, 0), ramp, o);
-  }
-
-  tube(ramp: RampName, from: number, length: number, y: number, radius: number, sides: number, o?: InkOptions): this {
-    const geometry = new THREE.CylinderGeometry(radius, radius, length, sides).toNonIndexed();
-    return this.add(geometry.rotateX(-Math.PI / 2).translate(0, y, -(from + length / 2)), ramp, o);
-  }
-
-  ring(ramp: RampName, f: number, y: number, outer: number, inner: number, depth: number, sides: number, o?: InkOptions): this {
-    const turn = Math.PI / sides;
-    return this.add(extrude(polygon(outer, sides, turn), depth, 0.25, [polygon(inner, sides, turn)]).translate(0, y, -f), ramp, o);
-  }
-
-  bolts(points: readonly Point[], halfWidth: number, radius = 0.7): this {
-    for (const [f, y] of points) {
-      for (const side of [-1, 1]) {
-        const head = new THREE.CylinderGeometry(radius, radius, 0.5, 8).toNonIndexed();
-        this.add(head.rotateZ(Math.PI / 2).translate(side * halfWidth, y, -f), "gunBlack", { outline: 1.1, crease: 0 });
-      }
-    }
-    return this;
-  }
-
-  finish(): THREE.Group { return this.batch.build(); }
-}
-
-const box = (f0: number, f1: number, y0: number, y1: number): Point[] => [[f0, y0], [f1, y0], [f1, y1], [f0, y1]];
+import { Arm } from "../../shared/weapons.ts";
+import { hammer, launcherBody, launcherLoad, rocketModel, shotgunBody, shotgunPump, smgBody, smgMagazine, smokeModel, sniperBody, sniperMagazine } from "./arsenal.ts";
+import { box, Workbench } from "./workbench.ts";
 
 function rifleBody(ink: number): THREE.Group {
   const w = new Workbench(ink);
@@ -139,7 +76,7 @@ function knife(ink: number): THREE.Group {
 }
 
 /** The body is an egg, so it reads at a glance as something that is not a gun. */
-export function grenadeModel(ink: number): THREE.Group {
+function grenadeModel(ink: number): THREE.Group {
   const w = new Workbench(ink);
   w.add(new THREE.SphereGeometry(4.6, 22, 16).scale(1, 1.18, 1), "grenade", { crease: 0 });
   w.add(new THREE.CylinderGeometry(4.75, 4.75, 1.5, 22).toNonIndexed(), "gunYellow", { outline: 1.2, crease: 0 });
@@ -149,17 +86,45 @@ export function grenadeModel(ink: number): THREE.Group {
 }
 
 /** Where the barrel ends, in metres from the weapon's origin. */
-export const MUZZLE: Record<number, THREE.Vector3> = {
-  [Slot.RIFLE]: new THREE.Vector3(0, 0.032, -0.64),
-  [Slot.PISTOL]: new THREE.Vector3(0, 0.049, -0.19),
+export const MUZZLE: Partial<Record<number, THREE.Vector3>> = {
+  [Arm.RIFLE]: new THREE.Vector3(0, 0.032, -0.64),
+  [Arm.PISTOL]: new THREE.Vector3(0, 0.049, -0.19),
+  [Arm.SHOTGUN]: new THREE.Vector3(0, 0.046, -0.6),
+  [Arm.SNIPER]: new THREE.Vector3(0, 0.036, -0.88),
+  [Arm.LAUNCHER]: new THREE.Vector3(0, 0.06, -0.52),
+  [Arm.SMG]: new THREE.Vector3(0, 0.042, -0.3),
 };
 
-export interface Weapon { root: THREE.Group; magazine: THREE.Group | null; }
+/** `magazine` leaves the gun during a reload. `slide` moves back and forth after a shot. */
+interface Parts { body: THREE.Group; magazine?: THREE.Group; slide?: THREE.Group; }
+export interface Weapon { root: THREE.Group; magazine: THREE.Group | null; slide: THREE.Group | null; }
 
-export function createWeapon(slot: number, ink = 1): Weapon {
-  const root = new THREE.Group();
-  const magazine = slot === Slot.RIFLE ? rifleMagazine(ink) : null;
+const BUILDERS: Record<number, (ink: number) => Parts> = {
+  [Arm.RIFLE]: (ink) => ({ body: rifleBody(ink), magazine: rifleMagazine(ink) }),
+  [Arm.PISTOL]: (ink) => ({ body: pistolBody(ink) }),
+  [Arm.KNIFE]: (ink) => ({ body: knife(ink) }),
+  [Arm.GRENADE]: (ink) => ({ body: grenadeModel(ink) }),
+  [Arm.SHOTGUN]: (ink) => ({ body: shotgunBody(ink), slide: shotgunPump(ink) }),
+  [Arm.SNIPER]: (ink) => ({ body: sniperBody(ink), magazine: sniperMagazine(ink) }),
+  [Arm.LAUNCHER]: (ink) => ({ body: launcherBody(ink), magazine: launcherLoad(ink) }),
+  [Arm.SMG]: (ink) => ({ body: smgBody(ink), magazine: smgMagazine(ink) }),
+  [Arm.HAMMER]: (ink) => ({ body: hammer(ink) }),
+  [Arm.SMOKE]: (ink) => ({ body: smokeModel(ink) }),
+};
+
+/** Models are built once per line weight. Everyone holding one gets a cheap copy. */
+const built = new Map<string, Parts>();
+
+export function createWeapon(arm: number, ink = 1): Weapon {
+  const key = `${arm}/${ink}`;
+  const parts = built.get(key) ?? BUILDERS[arm]!(ink);
+  built.set(key, parts);
+  const [body, magazine, slide] = [parts.body.clone(), parts.magazine?.clone() ?? null, parts.slide?.clone() ?? null];
+  const root = new THREE.Group().add(body);
   if (magazine) { root.add(magazine); }
-  root.add(slot === Slot.RIFLE ? rifleBody(ink) : slot === Slot.PISTOL ? pistolBody(ink) : slot === Slot.MELEE ? knife(ink) : grenadeModel(ink));
-  return { root, magazine };
+  if (slide) { root.add(slide); }
+  return { root, magazine, slide };
 }
+
+/** What a thrown or launched weapon looks like in flight. */
+export const flyingModel = (arm: number): THREE.Group => (arm === Arm.LAUNCHER ? rocketModel(0.7) : createWeapon(arm, 0.7).root);

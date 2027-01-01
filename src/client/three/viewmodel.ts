@@ -1,40 +1,71 @@
 import * as THREE from "three";
-import { Slot, WEAPONS } from "../../shared/weapons.ts";
+import { Arm, WEAPONS } from "../../shared/weapons.ts";
 import type { HeldWeapon } from "../view.ts";
 import { createFlash } from "./flash.ts";
 import { gripHand, supportHand } from "./hands.ts";
 import { addSun } from "./light.ts";
 import { createWeapon, MUZZLE, type Weapon } from "./weapons.ts";
 
+const HEAVY: ReadonlySet<number> = new Set([Arm.SHOTGUN, Arm.SNIPER, Arm.LAUNCHER]);
+const PUMP_DELAY = 0.22;
+const PUMP_SECONDS = 0.36;
+const PUMP_TRAVEL = 0.09;
+
 interface Rig { root: THREE.Group; weapon: Weapon; left: THREE.Group | null; rest: THREE.Vector3; tilt: THREE.Euler; }
 
 const at = (group: THREE.Group, x: number, y: number, z: number): THREE.Group => { group.position.set(x, y, z); return group; };
 
-function createRig(slot: number): Rig {
-  const weapon = createWeapon(slot);
+/** Hands are built once, and each weapon gets a copy. The support hand is made for a grip at the origin. */
+const support = supportHand(0);
+const trigger = gripHand();
+const fist = gripHand({ elbow: [16, -36, 30] });
+/** Left hand on a bar `forward` metres ahead of the grip. */
+const holdBar = (forward: number, x = 0, y = 0): THREE.Group => at(support.clone(), x, y, -forward);
+
+function createRig(arm: number): Rig {
+  const weapon = createWeapon(arm);
   const root = new THREE.Group().add(weapon.root);
   const rig = (left: THREE.Group | null, right: THREE.Group, rest: THREE.Vector3, tilt: THREE.Euler): Rig => {
     root.add(right);
     if (left) { root.add(left); }
     return { root, weapon, left, rest, tilt };
   };
-  switch (slot) {
-    case Slot.RIFLE:
-      return rig(supportHand(34), at(gripHand(), 0, 0, 0.03), new THREE.Vector3(0.225, -0.235, -0.47), new THREE.Euler(0.1, 0.2, -0.03));
-    case Slot.PISTOL: {
-      const left = at(supportHand(0), 0.012, -0.045, 0.02);
+  switch (arm) {
+    case Arm.RIFLE:
+      return rig(holdBar(0.34), at(trigger.clone(), 0, 0, 0.03), new THREE.Vector3(0.225, -0.235, -0.47), new THREE.Euler(0.1, 0.2, -0.03));
+    case Arm.PISTOL: {
+      const left = holdBar(-0.02, 0.012, -0.045);
       left.rotation.set(-0.5, 0, 0.1);
-      return rig(left, at(gripHand(), 0, 0.01, 0.02), new THREE.Vector3(0.16, -0.155, -0.5), new THREE.Euler(0.05, 0.1, 0));
+      return rig(left, at(trigger.clone(), 0, 0.01, 0.02), new THREE.Vector3(0.16, -0.155, -0.5), new THREE.Euler(0.05, 0.1, 0));
     }
-    case Slot.MELEE: {
+    case Arm.SHOTGUN:
+      return rig(holdBar(0.33, 0, -0.012), at(trigger.clone(), 0, 0.01, 0.03), new THREE.Vector3(0.225, -0.23, -0.47), new THREE.Euler(0.1, 0.2, -0.03));
+    case Arm.SNIPER:
+      return rig(holdBar(0.34, 0, -0.01), at(trigger.clone(), 0, 0.01, 0.03), new THREE.Vector3(0.23, -0.255, -0.47), new THREE.Euler(0.1, 0.2, -0.03));
+    case Arm.LAUNCHER: {
+      const left = at(trigger.clone(), -0.005, 0.02, -0.235);
+      left.scale.x = -1;
+      return rig(left, at(trigger.clone(), 0, 0.01, 0.03), new THREE.Vector3(0.24, -0.225, -0.5), new THREE.Euler(0.08, 0.16, -0.04));
+    }
+    case Arm.SMG: {
+      const left = at(trigger.clone(), 0, 0.02, -0.155);
+      left.scale.x = -1;
+      return rig(left, at(trigger.clone(), 0, 0.01, 0.03), new THREE.Vector3(0.2, -0.185, -0.48), new THREE.Euler(0.06, 0.14, -0.02));
+    }
+    case Arm.HAMMER:
+      weapon.root.scale.setScalar(0.85);
+      weapon.root.position.set(0, -0.06, 0);
+      weapon.root.rotation.set(1.15, 0, 0);
+      return rig(null, at(fist.clone(), 0, 0, 0), new THREE.Vector3(0.26, -0.27, -0.58), new THREE.Euler(-0.1, 0.25, 0.05));
+    case Arm.KNIFE: {
       // The fist is built around an upright bar, so lean it to fit a handle that points forward and up.
       weapon.root.position.set(0, -0.06, 0);
       weapon.root.rotation.set(1.05, 0, 0);
-      return rig(null, at(gripHand({ elbow: [16, -36, 30] }), 0, 0, 0), new THREE.Vector3(0.19, -0.1, -0.48), new THREE.Euler(-0.35, 0.3, 0.2));
+      return rig(null, at(fist.clone(), 0, 0, 0), new THREE.Vector3(0.19, -0.1, -0.48), new THREE.Euler(-0.35, 0.3, 0.2));
     }
     default:
       weapon.root.position.set(-0.005, -0.035, -0.02);
-      return rig(null, at(gripHand({ elbow: [16, -36, 30] }), 0.018, 0, 0.01), new THREE.Vector3(0.19, -0.115, -0.46), new THREE.Euler(0, 0.15, 0.05));
+      return rig(null, at(fist.clone(), 0.018, 0, 0.01), new THREE.Vector3(0.19, -0.115, -0.46), new THREE.Euler(0, 0.15, 0.05));
   }
 }
 
@@ -43,12 +74,14 @@ export class ViewModel {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(54, 1, 0.01, 10);
   private readonly holder = new THREE.Group();
-  private readonly rigs = [0, 1, 2, 3].map(createRig);
+  private readonly rigs = WEAPONS.map((_, arm) => createRig(arm));
   private readonly flash = createFlash(0.1);
-  private slot = -1;
+  private arm = -1;
   private kick = 0;
   private draw = 0;
   private swing = 0;
+  /** Seconds since the last shot, which drives the pump of the shotgun. */
+  private sinceShot = 1;
   private bob = 0;
   private flashLeft = 0;
   private readonly sway = new THREE.Vector2();
@@ -59,12 +92,13 @@ export class ViewModel {
     this.scene.add(this.holder);
   }
 
-  fire(slot: number): void {
-    if (WEAPONS[slot]!.kind !== "gun") { this.swing = 1; return; }
-    this.kick = 1;
+  fire(arm: number): void {
+    if (!MUZZLE[arm]) { this.swing = 1; return; }
+    this.kick = HEAVY.has(arm) ? 2.2 : 1;
+    this.sinceShot = 0;
     this.flashLeft = 0.045;
     this.flash.rotation.z = Math.random() * Math.PI * 2;
-    this.flash.scale.setScalar((slot === Slot.PISTOL ? 0.75 : 0.9) + Math.random() * 0.3);
+    this.flash.scale.setScalar((HEAVY.has(arm) ? 1.5 : arm === Arm.PISTOL || arm === Arm.SMG ? 0.75 : 0.9) + Math.random() * 0.3);
   }
 
   look(dx: number, dy: number): void {
@@ -73,50 +107,57 @@ export class ViewModel {
   }
 
   update(dt: number, p: HeldWeapon): void {
-    if (p.slot !== this.slot) { this.slot = p.slot; this.draw = 1; this.swing = 0; this.kick = 0; }
+    if (p.arm !== this.arm) { this.arm = p.arm; this.sinceShot = 1; this.draw = 1; this.swing = 0; this.kick = 0; }
     const ease = (v: number, rate: number) => v * Math.exp(-rate * dt);
     this.kick = ease(this.kick, 16);
     this.draw = ease(this.draw, 14);
     this.swing = ease(this.swing, 9);
     this.sway.multiplyScalar(Math.exp(-9 * dt));
     this.flashLeft -= dt;
+    this.sinceShot += dt;
     if (p.grounded) { this.bob += p.speed * dt * 1.5; }
 
-    const rig = this.rigs[p.slot]!;
+    const rig = this.rigs[p.arm]!;
     const walk = Math.min(1, p.speed / 7) * 0.012;
     const dip = Math.sin(Math.PI * p.reloading);
-    const strike = p.slot === Slot.MELEE ? this.swing : 0;
-    const toss = p.slot === Slot.GRENADE ? this.swing : 0;
+    const strike = p.arm === Arm.KNIFE ? this.swing : 0;
+    const smash = p.arm === Arm.HAMMER ? this.swing : 0;
+    const thrown = WEAPONS[p.arm]!.kind === "grenade";
+    const toss = thrown ? this.swing : 0;
     this.holder.position.set(
-      rig.rest.x + Math.sin(this.bob) * walk - this.sway.x - strike * 0.26,
-      rig.rest.y + Math.abs(Math.cos(this.bob)) * walk + this.sway.y - this.draw * 0.3 - dip * 0.05 + toss * 0.12 + strike * 0.05,
-      rig.rest.z + this.kick * 0.05 - strike * 0.12 - toss * 0.16,
+      rig.rest.x + Math.sin(this.bob) * walk - this.sway.x - strike * 0.26 - smash * 0.14,
+      rig.rest.y + Math.abs(Math.cos(this.bob)) * walk + this.sway.y - this.draw * 0.3 - dip * 0.05 + toss * 0.12 + strike * 0.05 + smash * 0.06,
+      rig.rest.z + this.kick * 0.05 - strike * 0.12 - toss * 0.16 - smash * 0.1,
     );
     this.holder.rotation.set(
-      rig.tilt.x + this.kick * 0.07 + dip * 0.3 - this.draw * 0.6 - toss * 0.5 - strike * 0.3,
+      rig.tilt.x + this.kick * 0.07 + dip * 0.3 - this.draw * 0.6 - toss * 0.5 - strike * 0.3 - smash * 1.25,
       rig.tilt.y + strike * 1.1 + dip * 0.12,
       rig.tilt.z - dip * 0.28 + strike * 0.7,
     );
-    this.poseReload(rig, p.reloading);
+    this.poseReload(rig, p);
 
-    this.rigs.forEach((r, i) => { r.root.visible = i === p.slot; });
+    this.rigs.forEach((r, i) => { r.root.visible = i === p.arm; });
     // An empty hand leaves the screen once the throw is over.
-    rig.weapon.root.visible = !(p.slot === Slot.GRENADE && p.empty);
-    if (p.slot === Slot.GRENADE && p.empty) { this.holder.position.y -= 0.4 * (1 - toss); }
-    const muzzle = MUZZLE[p.slot];
+    rig.weapon.root.visible = !(thrown && p.empty);
+    if (thrown && p.empty) { this.holder.position.y -= 0.4 * (1 - toss); }
+    const muzzle = MUZZLE[p.arm];
     this.flash.visible = this.flashLeft > 0 && muzzle !== undefined;
     if (muzzle) { this.flash.position.copy(muzzle); }
   }
 
   /** The left hand pulls the magazine down and brings it back up. */
-  private poseReload(rig: Rig, progress: number): void {
+  private poseReload(rig: Rig, { arm, reloading: progress }: HeldWeapon): void {
     const smooth = THREE.MathUtils.smoothstep;
+    const pump = rig.weapon.slide ? Math.sin(Math.PI * THREE.MathUtils.clamp((this.sinceShot - PUMP_DELAY) / PUMP_SECONDS, 0, 1)) * PUMP_TRAVEL : 0;
+    rig.weapon.slide?.position.setZ(pump);
     const away = smooth(progress, 0.05, 0.3) - smooth(progress, 0.6, 0.85);
     if (rig.left) {
       rig.left.userData.home ??= rig.left.position.clone();
       const home = rig.left.userData.home as THREE.Vector3;
-      rig.left.position.set(home.x - away * 0.02, home.y - away * 0.24, home.z + away * 0.17);
+      rig.left.position.set(home.x - away * 0.02, home.y - away * 0.24, home.z + away * 0.17 + pump);
     }
+    // A fired rocket is gone until the hand brings the next one.
+    if (arm === Arm.LAUNCHER) { rig.weapon.magazine!.visible = progress === 0 || progress > 0.45; }
     if (rig.weapon.magazine) { rig.weapon.magazine.position.set(0, -0.3 * away, 0.04 * away); }
   }
 }

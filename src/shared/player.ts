@@ -7,7 +7,7 @@ import {
 } from "./constants.ts";
 import { moveAxis, overlapsAny } from "./collision.ts";
 import type { Vec3 } from "./vec.ts";
-import { Slot, SLOT_COUNT, SWITCH_TICKS, WEAPONS } from "./weapons.ts";
+import { DEFAULT_LOADOUT, SCOPE_TICKS, Slot, SLOT_COUNT, SWITCH_TICKS, WEAPONS, type Loadout, type WeaponSpec } from "./weapons.ts";
 
 /** Everything the shared step reads or writes. Structural, so it fits both the schema and a plain copy. */
 export interface SimState extends Vec3 {
@@ -20,9 +20,15 @@ export interface SimState extends Vec3 {
   alive: boolean;
   frozen: boolean;
   slot: number;
-  rifleAmmo: number;
-  pistolAmmo: number;
-  grenades: number;
+  /** The weapon carried in each slot. */
+  primary: number;
+  secondary: number;
+  melee: number;
+  utility: number;
+  primaryAmmo: number;
+  secondaryAmmo: number;
+  utilities: number;
+  scopeTicks: number;
   cooldown: number;
   reloadTicks: number;
   triggerLatch: boolean;
@@ -32,24 +38,30 @@ export interface SimState extends Vec3 {
 /** Fields the client reconciler mirrors. Must list every SimState key. */
 export const SIM_FIELDS = [
   "x", "y", "z", "vx", "vy", "vz", "height", "grounded", "slideTicks", "slideCooldown", "slideLatch",
-  "alive", "frozen", "slot", "rifleAmmo", "pistolAmmo", "grenades", "cooldown", "reloadTicks",
+  "alive", "frozen", "slot", "primary", "secondary", "melee", "utility",
+  "primaryAmmo", "secondaryAmmo", "utilities", "scopeTicks", "cooldown", "reloadTicks",
   "triggerLatch", "shotSeq",
 ] as const satisfies readonly (keyof SimState)[];
 
 export interface Command { buttons: number; yaw: number; pitch: number; slot: number; }
 
-export type Action = { kind: "gun" | "melee" | "grenade"; slot: number; seq: number };
+export type Action = { kind: WeaponSpec["kind"]; arm: number; seq: number };
 
 export const eyeOf = (s: Vec3 & { height: number }): Vec3 =>
   ({ x: s.x, y: s.y + s.height - EYE_OFFSET, z: s.z });
 
+/** Full weapons for a loadout. */
+export const armedWith = (loadout: Loadout) => ({
+  primary: loadout[Slot.PRIMARY], secondary: loadout[Slot.SECONDARY], melee: loadout[Slot.MELEE], utility: loadout[Slot.UTILITY],
+  primaryAmmo: WEAPONS[loadout[Slot.PRIMARY]]!.magazine, secondaryAmmo: WEAPONS[loadout[Slot.SECONDARY]]!.magazine, utilities: 1,
+  scopeTicks: 0, cooldown: 0, reloadTicks: 0, triggerLatch: false,
+});
+
 /** Values a player starts every round with, apart from position. */
-export const freshLoadout = () => ({
+export const freshLoadout = (loadout: Loadout = DEFAULT_LOADOUT) => ({
   vx: 0, vy: 0, vz: 0, height: STAND_HEIGHT, grounded: false,
   slideTicks: 0, slideCooldown: 0, slideLatch: false, alive: true, frozen: false,
-  slot: Slot.RIFLE as number,
-  rifleAmmo: WEAPONS[Slot.RIFLE]!.magazine, pistolAmmo: WEAPONS[Slot.PISTOL]!.magazine, grenades: 1,
-  cooldown: 0, reloadTicks: 0, triggerLatch: false,
+  slot: Slot.PRIMARY as number, ...armedWith(loadout),
 });
 
 /**
@@ -187,12 +199,17 @@ function moveVertical(s: SimState, dt: number, snapDown: boolean, boxes: readonl
 }
 
 export const ammoOf = (s: SimState, slot: number): number =>
-  slot === Slot.RIFLE ? s.rifleAmmo : slot === Slot.PISTOL ? s.pistolAmmo : slot === Slot.GRENADE ? s.grenades : 0;
+  slot === Slot.PRIMARY ? s.primaryAmmo : slot === Slot.SECONDARY ? s.secondaryAmmo : slot === Slot.UTILITY ? s.utilities : 0;
+
+export const loadoutOf = (s: SimState): Loadout => [s.primary, s.secondary, s.melee, s.utility];
+/** Index of the weapon in hand. */
+export const armOf = (s: SimState): number => loadoutOf(s)[s.slot] ?? s.primary;
+export const isScoped = (s: SimState): boolean => s.scopeTicks >= SCOPE_TICKS;
 
 function setAmmo(s: SimState, slot: number, value: number): void {
-  if (slot === Slot.RIFLE) { s.rifleAmmo = value; }
-  if (slot === Slot.PISTOL) { s.pistolAmmo = value; }
-  if (slot === Slot.GRENADE) { s.grenades = value; }
+  if (slot === Slot.PRIMARY) { s.primaryAmmo = value; }
+  if (slot === Slot.SECONDARY) { s.secondaryAmmo = value; }
+  if (slot === Slot.UTILITY) { s.utilities = value; }
 }
 
 function stepWeapons(s: SimState, cmd: Command): Action | null {
@@ -200,13 +217,18 @@ function stepWeapons(s: SimState, cmd: Command): Action | null {
   if (cmd.slot !== s.slot && cmd.slot >= 0 && cmd.slot < SLOT_COUNT) {
     s.slot = cmd.slot;
     s.reloadTicks = 0;
+    s.scopeTicks = 0;
     s.cooldown = Math.max(s.cooldown, SWITCH_TICKS);
   }
-  const weapon = WEAPONS[s.slot]!;
+  const arm = armOf(s);
+  const weapon = WEAPONS[arm]!;
   if (s.reloadTicks > 0) {
     s.reloadTicks--;
     if (s.reloadTicks === 0) { setAmmo(s, s.slot, weapon.magazine); }
   }
+
+  const aiming = weapon.scoped && s.reloadTicks === 0 && !s.frozen && has(cmd.buttons, Button.AIM);
+  s.scopeTicks = aiming ? Math.min(SCOPE_TICKS, s.scopeTicks + 1) : 0;
 
   const trigger = has(cmd.buttons, Button.FIRE);
   const pressed = trigger && (weapon.automatic || !s.triggerLatch);
@@ -214,7 +236,7 @@ function stepWeapons(s: SimState, cmd: Command): Action | null {
   if (s.frozen || s.reloadTicks > 0) { return null; }
 
   const ammo = ammoOf(s, s.slot);
-  if (weapon.kind === "gun" && ammo < weapon.magazine && (has(cmd.buttons, Button.RELOAD) || ammo === 0)) {
+  if (weapon.reloadTicks > 0 && ammo < weapon.magazine && (has(cmd.buttons, Button.RELOAD) || ammo === 0)) {
     s.reloadTicks = weapon.reloadTicks;
     return null;
   }
@@ -226,5 +248,5 @@ function stepWeapons(s: SimState, cmd: Command): Action | null {
   s.triggerLatch = true;
   s.cooldown = weapon.cooldownTicks;
   s.shotSeq = (s.shotSeq + 1) & 0xffff;
-  return { kind: weapon.kind, slot: s.slot, seq: s.shotSeq };
+  return { kind: weapon.kind, arm, seq: s.shotSeq };
 }

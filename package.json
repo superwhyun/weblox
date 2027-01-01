@@ -17,6 +17,7 @@
     "test:e2e": "tsx e2e/duel.ts",
     "test:e2e:bot": "tsx e2e/bot.ts",
     "test:e2e:leave": "tsx e2e/leave.ts",
+    "test:e2e:arsenal": "tsx e2e/arsenal.ts",
     "test:e2e:ranking": "tsx e2e/ranking.ts"
   },
   "dependencies": {

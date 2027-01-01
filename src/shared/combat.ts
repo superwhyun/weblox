@@ -1,7 +1,7 @@
 import type { Box } from "./arena.ts";
 import { rayBox, rayWorld } from "./collision.ts";
 import { HEAD_HALF_WIDTH, HEAD_SIZE, PLAYER_HALF_WIDTH } from "./constants.ts";
-import { eyeOf, type Action, type SimState } from "./player.ts";
+import { eyeOf, isScoped, type Action, type SimState } from "./player.ts";
 import { along, directionFrom, distance, type Vec3 } from "./vec.ts";
 import { WEAPONS } from "./weapons.ts";
 
@@ -18,12 +18,16 @@ function noise(seed: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 0x100000000;
 }
 
-export function shotDirection(s: SimState, yaw: number, pitch: number, action: Action): Vec3 {
-  const w = WEAPONS[action.slot]!;
+/** Keeps the seeds of extra pellets clear of every shot number. */
+const PELLET_SEED = 0x20000;
+
+export function shotDirection(s: SimState, yaw: number, pitch: number, action: Action, pellet = 0): Vec3 {
+  const w = WEAPONS[action.arm]!;
+  const seed = action.seq * 2 + pellet * PELLET_SEED;
   const moving = Math.hypot(s.vx, s.vz) > 1;
-  const cone = w.spread + (s.grounded ? (moving ? w.moveSpread : 0) : w.airSpread);
-  const radius = cone * Math.sqrt(noise(action.seq * 2));
-  const angle = noise(action.seq * 2 + 1) * Math.PI * 2;
+  const cone = (w.scoped && isScoped(s) ? 0 : w.spread) + (s.grounded ? (moving ? w.moveSpread : 0) : w.airSpread);
+  const radius = cone * Math.sqrt(noise(seed));
+  const angle = noise(seed + 1) * Math.PI * 2;
   return directionFrom(yaw + Math.cos(angle) * radius, pitch + Math.sin(angle) * radius);
 }
 
@@ -32,14 +36,20 @@ const column = (p: Vec3, half: number, from: number, to: number) => ({
   max: { x: p.x + half, y: p.y + to, z: p.z + half },
 });
 
-/** Resolves a gun shot or melee swing against the map and, when given, one target. */
+/** Resolves every pellet of a shot. Guns other than the shotgun have just one. */
+export const resolveShots = (
+  shooter: SimState, yaw: number, pitch: number, action: Action, target: TargetPose | null, boxes: readonly Box[],
+): ShotResult[] => Array.from({ length: WEAPONS[action.arm]!.pellets }, (_, pellet) =>
+  resolveShot(shooter, yaw, pitch, action, target, boxes, pellet));
+
+/** Resolves one bullet or melee swing against the map and, when given, one target. */
 export function resolveShot(
   shooter: SimState, yaw: number, pitch: number, action: Action,
-  target: TargetPose | null, boxes: readonly Box[],
+  target: TargetPose | null, boxes: readonly Box[], pellet = 0,
 ): ShotResult {
-  const weapon = WEAPONS[action.slot]!;
+  const weapon = WEAPONS[action.arm]!;
   const from = eyeOf(shooter);
-  const dir = shotDirection(shooter, yaw, pitch, action);
+  const dir = shotDirection(shooter, yaw, pitch, action, pellet);
   const wall = rayWorld(from, dir, weapon.range, boxes);
   const miss: ShotResult = { from, to: along(from, dir, wall), hit: false, head: false, damage: 0 };
   if (!target) { return miss; }

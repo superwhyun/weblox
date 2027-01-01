@@ -6,7 +6,13 @@ import type { Vec3 } from "../shared/vec.ts";
  *
  * Units are metres and radians. Y is up, and yaw 0 looks along -Z.
  */
-export interface CameraPose extends Vec3 { yaw: number; pitch: number; roll: number; }
+export interface CameraPose extends Vec3 {
+  yaw: number;
+  pitch: number;
+  roll: number;
+  /** Magnification of a scope. 1 is the normal view. */
+  zoom: number;
+}
 
 export interface PlayerPose extends Vec3 {
   id: string;
@@ -18,12 +24,13 @@ export interface PlayerPose extends Vec3 {
   right: number;
   grounded: boolean;
   sliding: boolean;
-  slot: number;
+  /** Index into WEAPONS. */
+  arm: number;
   alive: boolean;
 }
 
 export interface HeldWeapon {
-  slot: number;
+  arm: number;
   speed: number;
   grounded: boolean;
   /** Reload progress from 0 to 1, or 0 when not reloading. */
@@ -37,7 +44,9 @@ export interface Frame {
   /** Null hides the first-person weapon. */
   weapon: HeldWeapon | null;
   players: readonly PlayerPose[];
-  grenades: readonly (Vec3 & { id: string })[];
+  /** Everything in flight, rockets included. */
+  grenades: readonly (Vec3 & { id: string; arm: number; yaw: number; pitch: number })[];
+  smokes: readonly (Vec3 & { id: string })[];
 }
 
 export type Impact = "wall" | "body" | "head";
@@ -49,10 +58,12 @@ export interface GameView {
   /** Mouse movement, for weapon sway. */
   look(dx: number, dy: number): void;
   /** Plays the local player's attack animation. */
-  attack(slot: number): void;
+  attack(arm: number): void;
   /** The same for another player. */
-  playerAttack(id: string, slot: number): void;
+  playerAttack(id: string, arm: number): void;
   tracer(from: Vec3, to: Vec3): void;
   impact(at: Vec3, kind: Impact): void;
-  explosion(at: Vec3): void;
+  explosion(at: Vec3, radius: number): void;
+  /** Side view of a weapon for the menu, as an image address. */
+  picture(arm: number): string;
 }

@@ -1,4 +1,4 @@
-import { Slot } from "../shared/weapons.ts";
+import { Arm } from "../shared/weapons.ts";
 
 const MASTER_VOLUME = 0.35;
 
@@ -21,10 +21,15 @@ export class Sound {
     this.ctx = ctx;
   }
 
-  shot(slot: number, volume = 1): void {
-    if (slot === Slot.RIFLE) { this.noise(0.12, 2400, 0.7 * volume); this.tone("square", 170, 60, 0.08, 0.35 * volume); }
-    if (slot === Slot.PISTOL) { this.noise(0.16, 1700, 0.8 * volume); this.tone("square", 240, 50, 0.1, 0.45 * volume); }
-    if (slot === Slot.MELEE) { this.noise(0.14, 900, 0.5 * volume); }
+  shot(arm: number, volume = 1): void {
+    if (arm === Arm.RIFLE) { this.noise(0.12, 2400, 0.7 * volume); this.tone("square", 170, 60, 0.08, 0.35 * volume); }
+    if (arm === Arm.PISTOL) { this.noise(0.16, 1700, 0.8 * volume); this.tone("square", 240, 50, 0.1, 0.45 * volume); }
+    if (arm === Arm.KNIFE) { this.noise(0.14, 900, 0.5 * volume); }
+    if (arm === Arm.SHOTGUN) { this.noise(0.34, 1100, 1.3 * volume); this.tone("square", 120, 36, 0.2, 0.6 * volume); this.tone("square", 300, 460, 0.05, 0.14 * volume, 0.45); }
+    if (arm === Arm.SNIPER) { this.noise(0.5, 3200, 1.1 * volume); this.tone("sawtooth", 320, 40, 0.3, 0.6 * volume); }
+    if (arm === Arm.LAUNCHER) { this.noise(0.55, 800, 1 * volume); this.tone("sine", 90, 240, 0.35, 0.6 * volume); }
+    if (arm === Arm.SMG) { this.noise(0.07, 3000, 0.55 * volume); this.tone("square", 260, 110, 0.05, 0.25 * volume); }
+    if (arm === Arm.HAMMER) { this.noise(0.3, 480, 0.9 * volume); this.tone("sine", 130, 60, 0.22, 0.4 * volume); }
   }
   throwing(): void { this.noise(0.18, 600, 0.4); }
   explosion(volume = 1): void { this.noise(0.9, 420, 1.6 * volume); this.tone("sine", 110, 28, 0.6, 1.2 * volume); }

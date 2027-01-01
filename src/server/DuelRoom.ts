@@ -2,20 +2,23 @@ import { Room, type Client, type StepContext } from "colyseus";
 import { ARENA, ARENA_HALF_X, ARENA_HALF_Z, SPAWNS } from "../shared/arena.ts";
 import { BOT_ID, BOT_LABELS, isBotLevel, type BotLevel } from "../shared/bots.ts";
 import { ALL_BUTTONS } from "../shared/buttons.ts";
-import { blastDamage, resolveShot, type TargetPose } from "../shared/combat.ts";
+import { blastDamage, resolveShots, type ShotResult, type TargetPose } from "../shared/combat.ts";
 import { MAX_HP, MAX_REWIND_MS, PATCH_MS, RECONNECT_SECONDS, TICK_RATE } from "../shared/constants.ts";
-import { BLAST_RADIUS, SELF_DAMAGE_SCALE, stepGrenade, throwGrenade, type GrenadeBody } from "../shared/grenade.ts";
+import {
+  BLAST_RADIUS, launchRocket, ROCKET_BLAST_RADIUS, SELF_DAMAGE_SCALE, SMOKE_TICKS, stepGrenade, stepRocket, throwGrenade, type GrenadeBody,
+} from "../shared/grenade.ts";
 import {
   advanceMatch, forfeitTo, isContested, matchWinner, newMatch, startMatch, type Match, type Seats, type Team,
 } from "../shared/match.ts";
 import type { ServerMessages } from "../shared/messages.ts";
-import { freshLoadout, stepPlayer, type Action, type Command } from "../shared/player.ts";
-import { DuelState, Grenade, Player, PlayerInput } from "../shared/schema.ts";
+import { armedWith, freshLoadout, stepPlayer, type Action, type Command } from "../shared/player.ts";
+import { DuelState, Grenade, Player, PlayerInput, Smoke } from "../shared/schema.ts";
 import type { Vec3 } from "../shared/vec.ts";
-import { Slot, WEAPONS } from "../shared/weapons.ts";
+import { Arm, cleanLoadout, SLOT_COUNT, WEAPONS, type Loadout } from "../shared/weapons.ts";
 import { RankedSeats } from "./accounts/RankedSeats.ts";
 import { accounts } from "./accounts/store.ts";
 import { BotBrain } from "./bot/BotBrain.ts";
+import { randomLoadout } from "./bot/loadouts.ts";
 import { NavGrid } from "./bot/NavGrid.ts";
 import { SKILLS } from "./bot/skills.ts";
 import { InputBudget } from "./InputBudget.ts";
@@ -27,10 +30,15 @@ const TAU = Math.PI * 2;
 const MAX_MESSAGES_PER_SECOND = 200;
 
 interface PendingHit { attackerId: string; victimId: string; damage: number; head: boolean; at: Vec3; from: Vec3; }
-interface LiveGrenade { ownerId: string; body: GrenadeBody; }
+interface LiveGrenade { ownerId: string; arm: number; body: GrenadeBody; }
 
 /** Built once, because the map never changes. */
 const NAV = new NavGrid(ARENA, ARENA_HALF_X, ARENA_HALF_Z);
+
+/** Pellets that hit together count as one hit. */
+const combined = (hits: readonly ShotResult[]) => ({
+  damage: hits.reduce((sum, h) => sum + h.damage, 0), head: hits.some((h) => h.head), at: hits[0]!.to, from: hits[0]!.from,
+});
 
 const finite = (v: number): number => (Number.isFinite(v) ? v : 0);
 
@@ -44,7 +52,7 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
     bufferMaxSize: 64,
     sanitize: (f) => {
       f.buttons &= ALL_BUTTONS;
-      f.slot = Math.min(f.slot, WEAPONS.length - 1);
+      f.slot = Math.min(f.slot, SLOT_COUNT - 1);
       f.yaw = finite(f.yaw) % TAU;
       f.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, finite(f.pitch)));
     },
@@ -54,6 +62,10 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
   private match: Match = newMatch();
   private readonly budgets = new Map<string, InputBudget>();
   private readonly flying = new Map<string, LiveGrenade>();
+  /** Ticks left for every cloud of smoke. */
+  private readonly smokeTicks = new Map<string, number>();
+  /** What each player wants to carry, from the next round on. */
+  private readonly loadouts = new Map<string, Loadout>();
   private readonly ranked = new RankedSeats(accounts);
   /** Set when the server closes the room, so that nobody is charged with leaving. */
   private closing = false;
@@ -65,6 +77,7 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
 
   messages = {
     rematch: (client: Client) => this.voteRematch(client.sessionId),
+    loadout: (client: Client, wanted: unknown) => this.chooseLoadout(client.sessionId, cleanLoadout(wanted)),
     pause: (_client: Client, on: unknown) => { this.paused = this.brain !== null && on === true; },
   };
 
@@ -96,7 +109,7 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
     player.name = name;
     player.team = taken.includes(0) ? 1 : 0;
     this.state.players.set(id, player);
-    this.respawn(player);
+    this.respawn(id, player);
     return player;
   }
 
@@ -116,6 +129,7 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
   onLeave(client: Client) {
     this.state.players.delete(client.sessionId);
     this.budgets.delete(client.sessionId);
+    this.loadouts.delete(client.sessionId);
     const [rest] = this.state.players.values();
     // If both lost their connection, the network is to blame and nobody gains points.
     if (rest?.connected && !this.closing && isContested(this.match)) { this.settle(rest.team as Team, true); }
@@ -135,6 +149,7 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
     if (this.paused) { this.pendingHits = []; return; }
     this.stepBot(ctx.dt);
     this.stepGrenades(ctx.dt);
+    this.stepSmokes();
     this.applyHits();
     this.setMatch(advanceMatch(this.match, this.seats()));
   }
@@ -157,7 +172,7 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
     const [, foe] = this.opponentOf(BOT_ID);
     // It fights only during a round. In between it just stands there.
     const idle: Command = { buttons: 0, yaw: bot.yaw, pitch: 0, slot: bot.slot };
-    this.act(BOT_ID, bot, this.match.phase === "live" ? this.brain.think(bot, foe) : idle, dt);
+    this.act(BOT_ID, bot, this.match.phase === "live" ? this.brain.think(bot, foe, [...this.state.smokes.values()]) : idle, dt);
   }
 
   private act(id: string, player: Player, cmd: Command, dt: number) {
@@ -168,25 +183,28 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
   }
 
   private attack(id: string, player: Player, action: Action) {
-    if (id !== BOT_ID && action.kind === "gun") { this.brain?.hear(player); }
-    if (action.kind === "grenade") {
-      const key = String(this.nextGrenadeId++);
-      const body = throwGrenade(player, player.yaw, player.pitch);
-      this.flying.set(key, { ownerId: id, body });
-      this.state.grenades.set(key, new Grenade().assign({ x: body.x, y: body.y, z: body.z }));
-      return;
-    }
+    if (id !== BOT_ID && (action.kind === "gun" || action.kind === "rocket")) { this.brain?.hear(player); }
+    if (action.kind === "grenade" || action.kind === "rocket") { this.launch(id, player, action.arm); return; }
     const [victimId, victim] = this.opponentOf(id);
     const pose = victim?.alive ? this.poseSeenBy(id, victim) : null;
-    const shot = resolveShot(player, player.yaw, player.pitch, action, pose, ARENA);
-    this.broadcast("shot", { by: id, slot: action.slot, from: shot.from, to: shot.to } satisfies ServerMessages["shot"], {
-      except: this.clients.get(id),
-    });
-    if (shot.hit && victimId) {
-      this.pendingHits.push({
-        attackerId: id, victimId, damage: shot.damage, head: shot.head, at: shot.to, from: shot.from,
-      });
-    }
+    const shots = resolveShots(player, player.yaw, player.pitch, action, pose, ARENA);
+    this.announce(id, action.arm, shots[0]!.from, shots.map((s) => s.to));
+    const hits = shots.filter((s) => s.hit);
+    if (hits.length > 0 && victimId) { this.pendingHits.push({ attackerId: id, victimId, ...combined(hits) }); }
+  }
+
+  private announce(by: string, arm: number, from: Vec3, to: Vec3[]) {
+    this.broadcast("shot", { by, arm, from, to } satisfies ServerMessages["shot"], { except: this.clients.get(by) });
+  }
+
+  private launch(ownerId: string, player: Player, arm: number) {
+    const { yaw, pitch } = player;
+    const body = arm === Arm.LAUNCHER ? launchRocket(player, yaw, pitch) : throwGrenade(player, yaw, pitch, arm);
+    const at = { x: body.x, y: body.y, z: body.z };
+    const key = String(this.nextGrenadeId++);
+    this.flying.set(key, { ownerId, arm, body });
+    this.state.grenades.set(key, new Grenade().assign({ ...at, arm, yaw, pitch }));
+    if (arm === Arm.LAUNCHER) { this.announce(ownerId, arm, at, []); }
   }
 
   /** The target as the shooter saw it on screen, which makes up for network delay. */
@@ -201,7 +219,9 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
 
   private stepGrenades(dt: number) {
     for (const [key, live] of this.flying) {
-      const body = stepGrenade(live.body, dt, ARENA);
+      const [, foe] = this.opponentOf(live.ownerId);
+      const body = live.arm === Arm.LAUNCHER
+        ? stepRocket(live.body, dt, foe?.alive ? foe : null, ARENA) : stepGrenade(live.body, dt, ARENA);
       if (body.fuse > 0) {
         this.flying.set(key, { ...live, body });
         this.state.grenades.get(key)?.assign({ x: body.x, y: body.y, z: body.z });
@@ -209,17 +229,31 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
       }
       this.flying.delete(key);
       this.state.grenades.delete(key);
-      this.explode(live.ownerId, { x: body.x, y: body.y + 0.1, z: body.z });
+      if (live.arm === Arm.SMOKE) {
+        this.smokeTicks.set(key, SMOKE_TICKS);
+        this.state.smokes.set(key, new Smoke().assign({ x: body.x, y: body.y, z: body.z }));
+        continue;
+      }
+      this.explode(live.ownerId, live.arm, { x: body.x, y: body.y + 0.1, z: body.z });
     }
   }
 
-  private explode(ownerId: string, at: Vec3) {
-    this.broadcast("explosion", { at } satisfies ServerMessages["explosion"]);
-    const max = WEAPONS[Slot.GRENADE]!.damage;
+  private stepSmokes() {
+    for (const [key, left] of this.smokeTicks) {
+      if (left > 1) { this.smokeTicks.set(key, left - 1); continue; }
+      this.smokeTicks.delete(key);
+      this.state.smokes.delete(key);
+    }
+  }
+
+  private explode(ownerId: string, arm: number, at: Vec3) {
+    const radius = arm === Arm.LAUNCHER ? ROCKET_BLAST_RADIUS : BLAST_RADIUS;
+    this.broadcast("explosion", { at, radius } satisfies ServerMessages["explosion"]);
+    const max = WEAPONS[arm]!.damage;
     for (const [id, player] of this.state.players) {
       if (!player.alive) { continue; }
       const scale = id === ownerId ? SELF_DAMAGE_SCALE : 1;
-      const damage = Math.round(blastDamage(at, player, BLAST_RADIUS, max, ARENA) * scale);
+      const damage = Math.round(blastDamage(at, player, radius, max, ARENA) * scale);
       if (damage > 0) {
         const chest = { x: player.x, y: player.y + player.height * 0.6, z: player.z };
         this.pendingHits.push({ attackerId: ownerId, victimId: id, damage, head: false, at: chest, from: at });
@@ -270,7 +304,11 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
     if (next.phase === "countdown" || next.phase === "waiting") {
       this.flying.clear();
       this.state.grenades.clear();
-      for (const player of this.state.players.values()) { this.respawn(player); }
+      this.smokeTicks.clear();
+      this.state.smokes.clear();
+      // The computer brings something different every round.
+      if (this.brain) { this.loadouts.set(BOT_ID, randomLoadout()); }
+      for (const [id, player] of this.state.players) { this.respawn(id, player); }
     }
     for (const player of this.state.players.values()) {
       player.frozen = next.phase === "countdown";
@@ -287,9 +325,17 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
     });
   }
 
-  private respawn(player: Player) {
+  /** Takes effect at once while nobody is fighting, otherwise when the next round starts. */
+  private chooseLoadout(id: string, loadout: Loadout) {
+    this.loadouts.set(id, loadout);
+    if (this.match.phase === "waiting" || this.match.phase === "countdown") {
+      this.state.players.get(id)?.assign(armedWith(loadout));
+    }
+  }
+
+  private respawn(id: string, player: Player) {
     const { x, y, z, yaw } = SPAWNS[this.sideOf(player)];
-    player.assign({ ...freshLoadout(), x, y, z, yaw, pitch: 0, hp: MAX_HP });
+    player.assign({ ...freshLoadout(this.loadouts.get(id)), x, y, z, yaw, pitch: 0, hp: MAX_HP });
   }
 
   /** Sides swap every round, in case one of them turns out to be better. */

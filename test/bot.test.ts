@@ -1,11 +1,16 @@
 import { describe, expect, test } from "vitest";
 import { ARENA, ARENA_HALF_X, ARENA_HALF_Z, SPAWNS } from "../src/shared/arena.ts";
 import { Button, has } from "../src/shared/buttons.ts";
-import { resolveShot } from "../src/shared/combat.ts";
+import { blastDamage, resolveShots } from "../src/shared/combat.ts";
 import { overlapsAny } from "../src/shared/collision.ts";
 import { MAX_HP, PLAYER_HALF_WIDTH, STAND_HEIGHT } from "../src/shared/constants.ts";
-import { stepPlayer, type SimState } from "../src/shared/player.ts";
-import { Slot } from "../src/shared/weapons.ts";
+import {
+  launchRocket, ROCKET_BLAST_RADIUS, SELF_DAMAGE_SCALE, SMOKE_TICKS, stepGrenade, stepRocket, throwGrenade, type GrenadeBody,
+} from "../src/shared/grenade.ts";
+import { armedWith, stepPlayer, type SimState } from "../src/shared/player.ts";
+import type { Vec3 } from "../src/shared/vec.ts";
+import { Arm, armsFor, DEFAULT_LOADOUT, Slot, WEAPONS, type Loadout } from "../src/shared/weapons.ts";
+import { randomLoadout } from "../src/server/bot/loadouts.ts";
 import { BotBrain, PATROL } from "../src/server/bot/BotBrain.ts";
 import { NavGrid } from "../src/server/bot/NavGrid.ts";
 import { SKILLS } from "../src/server/bot/skills.ts";
@@ -16,27 +21,43 @@ const nav = new NavGrid(ARENA, ARENA_HALF_X, ARENA_HALF_Z);
 const seeded = (seed: number) => () => (seed = (seed * 48271) % 2147483647) / 2147483647;
 const brainFor = (level: BotLevel, seed = 5) => new BotBrain(SKILLS[level], nav, ARENA, seeded(seed));
 
-/** One round between two bots with the real movement and weapon rules. Grenades deal no damage here. */
-function duel(levels: [BotLevel, BotLevel], seed: number) {
-  const bodies = [0, 1].map((i) => makePlayer({ ...SPAWNS[i as 0 | 1] })) as [SimState, SimState];
-  const hp = [MAX_HP, MAX_HP];
+/** One round between two bots with the real movement, weapon, rocket, and smoke rules. Grenades deal no damage here. */
+function duel(levels: [BotLevel, BotLevel], seed: number, loadouts: [Loadout, Loadout] = [DEFAULT_LOADOUT, DEFAULT_LOADOUT]) {
+  const bodies = [0, 1].map((i) => makePlayer({ ...SPAWNS[i as 0 | 1], ...armedWith(loadouts[i]!) })) as [SimState, SimState];
+  const hp: [number, number] = [MAX_HP, MAX_HP];
   const brains = levels.map((l, i) => {
     const b = brainFor(l, seed * 2 + i + 1);
     b.startRound(SPAWNS[i as 0 | 1].yaw, SPAWNS[(1 - i) as 0 | 1]);
     return b;
   });
+  const used = new Set<number>();
+  let flying: { arm: number; owner: 0 | 1; body: GrenadeBody }[] = [];
+  let smokes: (Vec3 & { ticks: number })[] = [];
   for (let tick = 0; tick < 90 * 60; tick++) {
     for (const i of [0, 1] as const) {
       const foe = bodies[(1 - i) as 0 | 1];
-      const cmd = brains[i]!.think(bodies[i], foe);
+      const cmd = brains[i]!.think(bodies[i], foe, smokes);
       const action = stepPlayer(bodies[i], cmd, DT, ARENA);
-      if (!action || action.kind === "grenade") { continue; }
+      if (!action) { continue; }
+      used.add(action.arm);
+      if (action.kind === "grenade") { flying.push({ arm: action.arm, owner: i, body: throwGrenade(bodies[i], cmd.yaw, cmd.pitch, action.arm) }); continue; }
       brains[1 - i]!.hear(bodies[i]);
-      hp[1 - i]! -= resolveShot(bodies[i], cmd.yaw, cmd.pitch, action, foe, ARENA).damage;
+      if (action.kind === "rocket") { flying.push({ arm: action.arm, owner: i, body: launchRocket(bodies[i], cmd.yaw, cmd.pitch) }); continue; }
+      hp[(1 - i) as 0 | 1] -= resolveShots(bodies[i], cmd.yaw, cmd.pitch, action, foe, ARENA).reduce((sum, r) => sum + r.damage, 0);
     }
-    if (hp[0]! <= 0 || hp[1]! <= 0) { return { winner: hp[0]! > hp[1]! ? 0 : 1, seconds: tick / 60 }; }
+    flying = flying.map((f) => ({ ...f, body: f.arm === Arm.LAUNCHER ? stepRocket(f.body, DT, bodies[(1 - f.owner) as 0 | 1], ARENA) : stepGrenade(f.body, DT, ARENA) }));
+    for (const { arm, owner, body } of flying.filter((f) => f.body.fuse <= 0)) {
+      if (arm === Arm.SMOKE) { smokes.push({ x: body.x, y: body.y, z: body.z, ticks: SMOKE_TICKS }); }
+      if (arm !== Arm.LAUNCHER) { continue; }
+      for (const i of [0, 1] as const) {
+        hp[i] -= blastDamage(body, bodies[i], ROCKET_BLAST_RADIUS, WEAPONS[arm]!.damage, ARENA) * (i === owner ? SELF_DAMAGE_SCALE : 1);
+      }
+    }
+    flying = flying.filter((f) => f.body.fuse > 0);
+    smokes = smokes.map((s) => ({ ...s, ticks: s.ticks - 1 })).filter((s) => s.ticks > 0);
+    if (hp[0] <= 0 || hp[1] <= 0) { return { winner: hp[0] > hp[1] ? 0 : 1, seconds: tick / 60, used }; }
   }
-  return { winner: -1, seconds: 90 };
+  return { winner: -1, seconds: 90, used };
 }
 
 describe("finding a way", () => {
@@ -135,7 +156,7 @@ describe("fighting fairly", () => {
   test("uses the knife up close and the pistol when the rifle is empty", () => {
     const { body, brain, foe } = facing();
     expect(brain.think(body, { ...foe, z: 2.5 }).slot).toBe(Slot.MELEE);
-    expect(brain.think({ ...body, rifleAmmo: 0 }, foe).slot).toBe(Slot.PISTOL);
+    expect(brain.think({ ...body, primaryAmmo: 0 }, foe).slot).toBe(Slot.SECONDARY);
   });
 });
 
@@ -150,5 +171,65 @@ describe("difficulty", () => {
     console.log(`${strong} vs ${weak}: ${wins}/${ROUNDS} wins, ${average.toFixed(1)} s, undecided ${rounds.filter((r) => r.winner < 0).length}`);
     expect(wins).toBeGreaterThan(ROUNDS * 0.65);
     expect(average).toBeLessThan(45);
+  });
+});
+
+describe("the whole arsenal", () => {
+  const ROUNDS = 40;
+  const standard = DEFAULT_LOADOUT;
+  const kits: [string, Loadout][] = [
+    ...armsFor(Slot.PRIMARY).map((arm): [string, Loadout] => [WEAPONS[arm]!.label, [arm, standard[1], standard[2], standard[3]]]),
+    ["기관단총", [Arm.RIFLE, Arm.SMG, Arm.KNIFE, Arm.GRENADE]],
+    ["로켓 발사기, 기관단총, 망치, 연막탄", [Arm.LAUNCHER, Arm.SMG, Arm.HAMMER, Arm.SMOKE]],
+  ];
+
+  test.each(kits)("a bot with %s holds its own against the standard kit", (label, kit) => {
+    const rounds = Array.from({ length: ROUNDS }, (_, i) => (i % 2
+      ? duel(["normal", "normal"], i + 1, [kit, standard])
+      : (({ winner, ...rest }) => ({ ...rest, winner: winner < 0 ? winner : 1 - winner }))(duel(["normal", "normal"], i + 1, [standard, kit]))));
+    const wins = rounds.filter((r) => r.winner === 0).length;
+    const seconds = rounds.reduce((sum, r) => sum + r.seconds, 0) / ROUNDS;
+    console.log(`${label}: ${wins}/${ROUNDS} wins, ${seconds.toFixed(1)} s, undecided ${rounds.filter((r) => r.winner < 0).length}`);
+    expect(rounds.some((r) => r.used.has(kit[0]))).toBe(true);
+    expect(wins).toBeGreaterThan(ROUNDS * 0.15);
+    expect(wins).toBeLessThan(ROUNDS * 0.85);
+    expect(seconds).toBeLessThan(45);
+  });
+
+  test("random kits use every gun and throwable, and the better bot still wins", () => {
+    const random = seeded(3);
+    const rounds = Array.from({ length: ROUNDS * 2 }, (_, i) => duel(["hard", "easy"], i + 1, [randomLoadout(random), randomLoadout(random)]));
+    const used = new Set(rounds.flatMap((r) => [...r.used]));
+    console.log(`hard vs easy, random kits: ${rounds.filter((r) => r.winner === 0).length}/${rounds.length}`);
+    expect([...used].sort((a, b) => a - b)).toEqual(expect.arrayContaining([Slot.PRIMARY, Slot.SECONDARY, Slot.UTILITY].flatMap(armsFor)));
+    expect(rounds.filter((r) => r.winner === 0).length).toBeGreaterThan(rounds.length * 0.65);
+  });
+
+  test("picks the weapon that suits the distance", () => {
+    const choice = (loadout: Loadout, gap: number) => {
+      const brain = brainFor("normal");
+      brain.startRound(0, SPAWNS[1]);
+      return brain.think(makePlayer({ x: -19, z: 4, ...armedWith(loadout) }), makePlayer({ x: -19, z: 4 - gap })).slot;
+    };
+    expect(choice([Arm.RIFLE, Arm.PISTOL, Arm.HAMMER, Arm.GRENADE], 2.6)).toBe(Slot.MELEE);
+    expect(choice([Arm.RIFLE, Arm.PISTOL, Arm.KNIFE, Arm.GRENADE], 2.6)).toBe(Slot.PRIMARY);
+    expect(choice([Arm.LAUNCHER, Arm.SMG, Arm.KNIFE, Arm.GRENADE], 3)).toBe(Slot.SECONDARY);
+    expect(choice([Arm.LAUNCHER, Arm.SMG, Arm.KNIFE, Arm.GRENADE], 9)).toBe(Slot.PRIMARY);
+    expect(choice([Arm.SHOTGUN, Arm.PISTOL, Arm.KNIFE, Arm.GRENADE], 1.5)).toBe(Slot.PRIMARY);
+    expect(choice([Arm.SHOTGUN, Arm.PISTOL, Arm.KNIFE, Arm.GRENADE], 15)).toBe(Slot.SECONDARY);
+  });
+
+  test("loses sight of someone behind smoke, and finds them again once it clears", () => {
+    const body = makePlayer({ x: -19, z: 4 });
+    const foe = makePlayer({ x: -19, z: -4 });
+    const fires = (smokes: Vec3[]) => {
+      const brain = brainFor("normal");
+      brain.startRound(0, SPAWNS[1]);
+      let shots = 0;
+      for (let i = 0; i < 90; i++) { if (has(brain.think(body, foe, smokes).buttons, Button.FIRE)) { shots++; } }
+      return shots;
+    };
+    expect(fires([{ x: -19, y: 0, z: 0 }])).toBe(0);
+    expect(fires([])).toBeGreaterThan(0);
   });
 });

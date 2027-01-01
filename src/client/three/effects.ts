@@ -1,5 +1,4 @@
 import * as THREE from "three";
-import { BLAST_RADIUS } from "../../shared/grenade.ts";
 import type { Vec3 } from "../../shared/vec.ts";
 import { createFlash } from "./flash.ts";
 
@@ -156,9 +155,9 @@ export class Effects {
     }
   }
 
-  explosion(at: Vec3): void {
+  explosion(at: Vec3, radius: number): void {
     const centre = { x: at.x, y: at.y + 0.5, z: at.z };
-    this.star(centre, BLAST_RADIUS * 0.5, 0.3, [["#5c1a05", 1.08], ["#ff7a12", 1], ["#ffd02b", 0.72], ["#fffbe0", 0.42]]);
+    this.star(centre, radius * 0.5, 0.3, [["#5c1a05", 1.08], ["#ff7a12", 1], ["#ffd02b", 0.72], ["#fffbe0", 0.42]]);
     this.puff(centre, 0.55, 12, 2.1);
     this.chips(centre, "#ffb02b", 18, 11);
   }

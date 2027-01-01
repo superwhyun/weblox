@@ -4,18 +4,22 @@ import { GRENADE_RADIUS } from "../../shared/grenade.ts";
 import type { Vec3 } from "../../shared/vec.ts";
 import type { Frame, GameView, Impact } from "../view.ts";
 import { createArena } from "./arenaLook.ts";
+import { Arm } from "../../shared/weapons.ts";
 import { Avatar } from "./Avatar.ts";
 import { Effects } from "./effects.ts";
 import { addSun } from "./light.ts";
 import { createScenery } from "./scenery.ts";
 import { createSky } from "./sky.ts";
+import { Smokes } from "./smoke.ts";
 import { inkScreen } from "./toon.ts";
 import { ViewModel } from "./viewmodel.ts";
-import { grenadeModel } from "./weapons.ts";
+import { createWeapon, flyingModel } from "./weapons.ts";
 
 const FOV = 85;
 const MAX_PIXEL_RATIO = 2;
 const DUST_INTERVAL = 0.06;
+/** Size of the weapon pictures in the menu, in pixels. Nothing is enlarged so far that a picture shows less than `smallest` metres. */
+const PICTURE = { width: 384, height: 176, smallest: 0.38, ink: 3.4, background: "#dfe6ee" } as const;
 
 export class ThreeView implements GameView {
   private readonly world = new THREE.Scene();
@@ -24,7 +28,7 @@ export class ThreeView implements GameView {
   private readonly effects = new Effects(this.world, this.camera);
   private readonly avatars = new Map<string, Avatar>();
   private readonly grenades = new Map<string, THREE.Object3D>();
-  private readonly grenade = grenadeModel(0.7);
+  private readonly smokes = new Smokes(this.world);
   private readonly gl: THREE.WebGLRenderer;
   private dustIn = 0;
 
@@ -46,20 +50,22 @@ export class ThreeView implements GameView {
     this.world.remove(warmUp.root);
   }
 
-  drawFrame(dt: number, { camera, weapon, players, grenades }: Frame): void {
+  drawFrame(dt: number, { camera, weapon, players, grenades, smokes }: Frame): void {
     this.camera.position.set(camera.x, camera.y, camera.z);
     this.camera.rotation.set(camera.pitch, camera.yaw, camera.roll);
+    this.setZoom(camera.zoom);
 
     this.sync(this.avatars, players, () => new Avatar(), (a) => a.root);
     for (const pose of players) { this.avatars.get(pose.id)!.update(dt, pose, this.camera); }
-    this.sync(this.grenades, grenades, () => this.grenade.clone(), (g) => g);
+    this.sync(this.grenades, grenades, ({ arm }) => flyingModel(arm), (g) => g);
     for (const g of grenades) {
       const mesh = this.grenades.get(g.id)!;
-      mesh.position.set(g.x, g.y + GRENADE_RADIUS, g.z);
-      mesh.rotation.x -= dt * 9;
+      mesh.position.set(g.x, g.y + (g.arm === Arm.LAUNCHER ? 0 : GRENADE_RADIUS), g.z);
+      if (g.arm === Arm.LAUNCHER) { mesh.rotation.set(g.pitch, g.yaw, 0, "YXZ"); } else { mesh.rotation.x -= dt * 9; }
       this.effects.trail(g.id, mesh.position, dt);
     }
     this.kickUpDust(dt, players);
+    this.smokes.update(dt, smokes);
 
     this.effects.update(dt, new Set(grenades.map((g) => g.id)));
     if (weapon) { this.hands.update(dt, weapon); }
@@ -68,7 +74,9 @@ export class ThreeView implements GameView {
 
   drawMenu(seconds: number): void {
     this.sync(this.avatars, [], () => new Avatar(), (a) => a.root);
-    this.sync(this.grenades, [], () => this.grenade.clone(), (g) => g);
+    this.sync(this.grenades, [], () => new THREE.Group(), (g) => g);
+    this.smokes.update(1, []);
+    this.setZoom(1);
     const a = seconds * 0.06;
     this.camera.position.set(Math.cos(a) * 19, 9.5, Math.sin(a) * 12);
     this.camera.lookAt(-Math.cos(a) * 4, 2.5, -Math.sin(a) * 4);
@@ -76,16 +84,51 @@ export class ThreeView implements GameView {
   }
 
   look(dx: number, dy: number): void { this.hands.look(dx, dy); }
-  attack(slot: number): void { this.hands.fire(slot); }
-  playerAttack(id: string, slot: number): void { this.avatars.get(id)?.attack(slot); }
+  attack(arm: number): void { this.hands.fire(arm); }
+  playerAttack(id: string, arm: number): void { this.avatars.get(id)?.attack(arm); }
   tracer(from: Vec3, to: Vec3): void { this.effects.tracer(from, to); }
-  explosion(at: Vec3): void { this.effects.explosion(at); }
+  explosion(at: Vec3, radius: number): void { this.effects.explosion(at, radius); }
 
   impact(at: Vec3, kind: Impact): void {
     if (kind !== "wall") { this.effects.hitStar(at, kind === "head"); return; }
     this.effects.star(at, 0.13, 0.1);
     this.effects.puff(at, 0.07, 3, 0.16);
     this.effects.chips(at, "#8d94a6", 3, 3);
+  }
+
+  /** Drawn on the game's own canvas between two frames, and copied before anyone sees it. */
+  picture(arm: number): string {
+    const { width, height, smallest, ink, background } = PICTURE;
+    const scene = new THREE.Scene();
+    const { root } = createWeapon(arm, ink);
+    // Lit from the viewer's side, because the sun of the map would leave this side in shadow.
+    const lamp = new THREE.DirectionalLight("#ffffff", 3);
+    lamp.position.set(2, 2.2, -0.6);
+    scene.add(lamp, root);
+    const bounds = new THREE.Box3().setFromObject(root);
+    const centre = bounds.getCenter(new THREE.Vector3());
+    const size = bounds.getSize(new THREE.Vector3());
+    const half = Math.max(smallest / 2, size.z * 0.57, (size.y * 0.58 * width) / height);
+    const camera = new THREE.OrthographicCamera(-half, half, (half * height) / width, (-half * height) / width, 0.1, 4);
+    camera.position.copy(centre).add(new THREE.Vector3(0.9, 0.16, 0.1));
+    camera.lookAt(centre);
+    this.gl.setPixelRatio(1);
+    this.gl.setSize(width, height, false);
+    this.gl.getDrawingBufferSize(inkScreen.value);
+    this.gl.setClearColor(background);
+    this.gl.clear();
+    this.gl.render(scene, camera);
+    const image = this.gl.domElement.toDataURL();
+    this.gl.setClearColor("#000000");
+    this.resize();
+    return image;
+  }
+
+  private setZoom(zoom: number): void {
+    const fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(FOV / 2)) / zoom));
+    if (Math.abs(fov - this.camera.fov) < 0.001) { return; }
+    this.camera.fov = fov;
+    this.camera.updateProjectionMatrix();
   }
 
   private kickUpDust(dt: number, players: Frame["players"]): void {
@@ -96,12 +139,13 @@ export class ThreeView implements GameView {
   }
 
   /** Adds objects that are new in `wanted` and removes the ones that are gone. */
-  private sync<T>(
-    existing: Map<string, T>, wanted: readonly { id: string }[], create: () => T, objectOf: (item: T) => THREE.Object3D,
+  private sync<T, W extends { id: string }>(
+    existing: Map<string, T>, wanted: readonly W[], create: (item: W) => T, objectOf: (item: T) => THREE.Object3D,
   ): void {
-    for (const { id } of wanted) {
+    for (const entry of wanted) {
+      const { id } = entry;
       if (existing.has(id)) { continue; }
-      const item = create();
+      const item = create(entry);
       existing.set(id, item);
       this.world.add(objectOf(item));
     }
@@ -121,6 +165,7 @@ export class ThreeView implements GameView {
   }
 
   private resize(): void {
+    this.gl.setPixelRatio(Math.min(devicePixelRatio, MAX_PIXEL_RATIO));
     this.gl.setSize(innerWidth, innerHeight, false);
     this.gl.getDrawingBufferSize(inkScreen.value);
     for (const c of [this.camera, this.hands.camera]) {
