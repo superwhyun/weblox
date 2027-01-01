@@ -5,12 +5,12 @@ import { blastDamage, resolveShot } from "../src/shared/combat.ts";
 import { PLAYER_HALF_WIDTH, STAND_HEIGHT } from "../src/shared/constants.ts";
 import { stepGrenade, throwGrenade } from "../src/shared/grenade.ts";
 import { eyeOf } from "../src/shared/player.ts";
-import { Slot, WEAPONS } from "../src/shared/weapons.ts";
+import { Arm, WEAPONS } from "../src/shared/weapons.ts";
 import { DT, FLOOR, makeBox, makePlayer } from "./helpers.ts";
 
 const target = (z: number, height = STAND_HEIGHT) => ({ x: 0, y: 0, z, height });
-const gun = { kind: "gun", slot: Slot.PISTOL, seq: 1 } as const;
-const knife = { kind: "melee", slot: Slot.MELEE, seq: 1 } as const;
+const gun = { kind: "gun", arm: Arm.PISTOL, seq: 1 } as const;
+const knife = { kind: "melee", arm: Arm.KNIFE, seq: 1 } as const;
 const shooter = makePlayer();
 
 describe("shots", () => {

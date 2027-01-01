@@ -7,6 +7,7 @@ import { signIn, type Identity } from "./account.ts";
 import { Controls } from "./controls.ts";
 import { Game } from "./game.ts";
 import { byId, Hud } from "./hud.ts";
+import { LoadoutPanel } from "./loadout.ts";
 import { RankingPanel } from "./ranking.ts";
 import { enter, enterBotGame, forgetSeat, inviteLink, invitedRoom, resumeSeat, type DuelConnection } from "./session.ts";
 import { Sound } from "./sound.ts";
@@ -24,6 +25,7 @@ const view: GameView = new ThreeView(canvas);
 const controls = new Controls(canvas);
 const sound = new Sound();
 const hud = new Hud();
+const loadout = new LoadoutPanel(byId("menu"), (arm) => view.picture(arm));
 const ranking = new RankingPanel(byId("menu"), byId("hud"));
 let game: Game | null = null;
 
@@ -87,6 +89,7 @@ function setUpLeaving(room: DuelConnection): void {
 function showHome(message: string): void {
   forgetSeat();
   game = null;
+  loadout.onChange = () => {};
   controls.onLockChange = () => {};
   controls.unlock();
   hud.show(false);
@@ -121,6 +124,8 @@ async function start(room: DuelConnection): Promise<void> {
   byId("pause").hidden = false;
   byId<HTMLInputElement>("link").value = inviteLink(room.roomId);
   ranking.follow(room);
+  room.send("loadout", loadout.loadout);
+  loadout.onChange = (wanted) => room.send("loadout", wanted);
   syncMenu(room);
   room.onStateChange(() => syncMenu(room));
   controls.onLockChange = (locked) => {

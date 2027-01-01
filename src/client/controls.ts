@@ -21,7 +21,10 @@ export class Controls {
   onLockChange: (locked: boolean) => void = () => {};
 
   private readonly held = new Set<string>();
+  /** Magnification of the scope. The view turns slower by the same factor. */
+  zoom = 1;
   private firing = false;
+  private aiming = false;
   /** Presses waiting for a step, so that a tap shorter than one step still counts once. */
   private tapped = 0;
   private slot = 0;
@@ -32,11 +35,17 @@ export class Controls {
     addEventListener("keyup", (e) => this.held.delete(e.code));
     addEventListener("blur", () => this.releaseAll());
     addEventListener("mousedown", (e) => {
-      if (!this.locked || e.button !== 0) { return; }
+      if (!this.locked) { return; }
+      if (e.button === 2) { this.aiming = true; }
+      if (e.button !== 0) { return; }
       this.firing = true;
       this.tapped |= Button.FIRE;
     });
-    addEventListener("mouseup", (e) => { if (e.button === 0) { this.firing = false; } });
+    addEventListener("mouseup", (e) => {
+      if (e.button === 0) { this.firing = false; }
+      if (e.button === 2) { this.aiming = false; }
+    });
+    addEventListener("contextmenu", (e) => { if (this.locked) { e.preventDefault(); } });
     addEventListener("mousemove", (e) => this.look(e));
     addEventListener("wheel", (e) => {
       if (this.locked) { this.slot = (this.slot + (e.deltaY > 0 ? 1 : SLOT_COUNT - 1)) % SLOT_COUNT; }
@@ -64,7 +73,7 @@ export class Controls {
 
   /** Input for one fixed step. Uses up any pending taps. */
   sample(): Command {
-    let buttons = this.tapped | (this.firing ? Button.FIRE : 0);
+    let buttons = this.tapped | (this.firing ? Button.FIRE : 0) | (this.aiming ? Button.AIM : 0);
     for (const code of this.held) { buttons |= KEYS[code] ?? 0; }
     this.tapped = 0;
     return { buttons, yaw: this.yaw, pitch: this.viewPitch, slot: this.slot };
@@ -82,12 +91,12 @@ export class Controls {
 
   private look(e: MouseEvent): void {
     if (!this.locked) { return; }
-    const scale = RADIANS_PER_PIXEL * this.sensitivity;
+    const scale = (RADIANS_PER_PIXEL * this.sensitivity) / this.zoom;
     // Kept within one turn, because the angle travels as a 32-bit float.
     this.yaw = (this.yaw - e.movementX * scale) % (Math.PI * 2);
     this.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.pitch - e.movementY * scale));
     this.onLook(e.movementX, e.movementY);
   }
 
-  private releaseAll(): void { this.held.clear(); this.firing = false; this.tapped = 0; }
+  private releaseAll(): void { this.held.clear(); this.firing = false; this.aiming = false; this.tapped = 0; }
 }

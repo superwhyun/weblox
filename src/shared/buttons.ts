@@ -8,7 +8,8 @@ export const Button = {
   SLIDE: 32,
   FIRE: 64,
   RELOAD: 128,
+  AIM: 256,
 } as const;
-export const ALL_BUTTONS = 255;
+export const ALL_BUTTONS = 511;
 
 export const has = (buttons: number, flag: number): boolean => (buttons & flag) !== 0;

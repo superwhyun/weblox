@@ -7,7 +7,7 @@ import { advanceMatch, startMatch } from "../src/shared/match.ts";
 import { Button } from "../src/shared/buttons.ts";
 import { ROOM_NAME, WALK_SPEED } from "../src/shared/constants.ts";
 import type { PlayerInput } from "../src/shared/schema.ts";
-import { Slot } from "../src/shared/weapons.ts";
+import { Arm, Slot } from "../src/shared/weapons.ts";
 
 let colyseus: ColyseusTestServer<any>;
 beforeAll(async () => { colyseus = await boot(appConfig as any, 2599); });
@@ -81,7 +81,7 @@ describe("DuelRoom", () => {
     const p = ctx.player(0);
     expect(Number.isFinite(p.x) && Number.isFinite(p.z)).toBe(true);
     expect(p.pitch).toBeLessThan(Math.PI / 2);
-    expect(p.slot).toBe(Slot.GRENADE);
+    expect(p.slot).toBe(Slot.UTILITY);
   });
 
   test("a hit costs HP, a kill wins the round", async () => {
@@ -119,12 +119,81 @@ describe("DuelRoom", () => {
   test("a grenade flies, explodes, and hurts", async () => {
     const ctx = await setup();
     await goLive(ctx);
-    send(ctx, 0, { slot: Slot.GRENADE }, 15);
+    send(ctx, 0, { slot: Slot.UTILITY }, 15);
     await sleep(50);
-    send(ctx, 0, { slot: Slot.GRENADE, buttons: Button.FIRE, pitch: -0.5 });
+    send(ctx, 0, { slot: Slot.UTILITY, buttons: Button.FIRE, pitch: -0.5 });
     await until("grenade", () => ctx.room.state.grenades.size === 1);
     await until("explosion", () => ctx.room.state.grenades.size === 0);
     expect(ctx.player(1).hp).toBeLessThan(100);
+  });
+
+  test("weapons change at once before the fight, and from the next round during it", async () => {
+    const ctx = await setup();
+    await until("countdown", () => ctx.room.state.phase === "countdown");
+    ctx.clients[0]!.send("loadout", [Arm.SHOTGUN, Arm.SMG, Arm.HAMMER, Arm.SMOKE]);
+    await until("shotgun", () => ctx.player(0).primary === Arm.SHOTGUN);
+    expect(ctx.player(0)).toMatchObject({ secondary: Arm.SMG, melee: Arm.HAMMER, utility: Arm.SMOKE, primaryAmmo: 6, secondaryAmmo: 24 });
+    expect(ctx.player(1).primary).toBe(Arm.RIFLE);
+
+    await goLive(ctx);
+    ctx.clients[0]!.send("loadout", [Arm.SNIPER, "nonsense"]);
+    await sleep(100);
+    expect(ctx.player(0).primary).toBe(Arm.SHOTGUN);
+    ctx.player(1).assign({ hp: 0, alive: false });
+    await until("round end", () => ctx.room.state.phase === "roundEnd");
+    (ctx.room as any).match = { ...(ctx.room as any).match, ticksLeft: 1 };
+    await until("next round", () => ctx.room.state.phase === "countdown");
+    expect(ctx.player(0)).toMatchObject({ primary: Arm.SNIPER, secondary: Arm.PISTOL, primaryAmmo: 5 });
+  });
+
+  test("shotgun pellets add up to one hit", async () => {
+    const ctx = await setup();
+    ctx.clients[0]!.send("loadout", [Arm.SHOTGUN]);
+    await goLive(ctx);
+    const hits: any[] = [];
+    const shots: any[] = [];
+    ctx.clients[0]!.onMessage("hit", (m: any) => hits.push(m));
+    ctx.clients[1]!.onMessage("shot", (m: any) => shots.push(m));
+    ctx.player(1).z = 1;
+    await sleep(120);
+    send(ctx, 0, { buttons: Button.FIRE, pitch: -0.2 });
+    await until("hit", () => hits.length > 0 && shots.length > 0);
+    expect(hits).toHaveLength(1);
+    expect(hits[0].damage).toBeGreaterThan(50);
+    expect(ctx.player(1).hp).toBe(Math.max(0, 100 - hits[0].damage));
+    expect(shots[0]).toMatchObject({ arm: Arm.SHOTGUN });
+    expect(shots[0].to).toHaveLength(8);
+  });
+
+  test("a rocket hurts the opponent, and its owner when fired at the floor", async () => {
+    const ctx = await setup();
+    ctx.clients[0]!.send("loadout", [Arm.LAUNCHER]);
+    await goLive(ctx);
+    send(ctx, 0, { buttons: Button.FIRE, pitch: -0.1 });
+    await until("rocket", () => ctx.room.state.grenades.size === 1);
+    expect([...ctx.room.state.grenades.values()][0]!.arm).toBe(Arm.LAUNCHER);
+    await until("damage", () => ctx.player(1).hp < 50);
+    expect(ctx.player(0).hp).toBe(100);
+    send(ctx, 0, {}, 15);
+    ctx.player(0).assign({ primaryAmmo: 1, reloadTicks: 0, cooldown: 0, triggerLatch: false });
+    await sleep(150);
+    send(ctx, 0, { buttons: Button.FIRE, pitch: -1.5 });
+    await until("own blast", () => ctx.player(0).hp < 100);
+    expect(ctx.player(0).hp).toBeGreaterThan(50);
+  });
+
+  test("smoke stays for a while, hurts nobody, and is gone in the next round", async () => {
+    const ctx = await setup();
+    ctx.clients[0]!.send("loadout", [Arm.RIFLE, Arm.PISTOL, Arm.KNIFE, Arm.SMOKE]);
+    await goLive(ctx);
+    send(ctx, 0, { slot: Slot.UTILITY }, 15);
+    await sleep(50);
+    send(ctx, 0, { slot: Slot.UTILITY, buttons: Button.FIRE, pitch: -0.5 });
+    await until("smoke", () => ctx.room.state.smokes.size === 1);
+    expect(ctx.player(1).hp).toBe(100);
+    const ticks = (ctx.room as any).smokeTicks as Map<string, number>;
+    for (const key of ticks.keys()) { ticks.set(key, 2); }
+    await until("clear air", () => ctx.room.state.smokes.size === 0);
   });
 
   test("leaving hands the match over, then the room reopens", async () => {

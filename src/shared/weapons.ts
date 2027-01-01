@@ -1,15 +1,27 @@
 import { TICK_RATE } from "./constants.ts";
 
-export const Slot = { RIFLE: 0, PISTOL: 1, MELEE: 2, GRENADE: 3 } as const;
+/** Places in the loadout, one per number key. Each holds one weapon of its category. */
+export const Slot = { PRIMARY: 0, SECONDARY: 1, MELEE: 2, UTILITY: 3 } as const;
 export const SLOT_COUNT = 4;
+
+/** Index into WEAPONS. */
+export const Arm = {
+  RIFLE: 0, PISTOL: 1, KNIFE: 2, GRENADE: 3, SHOTGUN: 4, SNIPER: 5, LAUNCHER: 6, SMG: 7, HAMMER: 8, SMOKE: 9,
+} as const;
 
 const ticks = (seconds: number): number => Math.round(seconds * TICK_RATE);
 
 export interface WeaponSpec {
   label: string;
-  kind: "gun" | "melee" | "grenade";
+  /** What it is for, shown where weapons are chosen. */
+  role: string;
+  slot: number;
+  kind: "gun" | "melee" | "grenade" | "rocket";
   automatic: boolean;
+  /** Per bullet, per swing, or at the centre of an explosion. */
   damage: number;
+  /** Bullets per shot. */
+  pellets: number;
   headMultiplier: number;
   range: number;
   cooldownTicks: number;
@@ -19,32 +31,80 @@ export interface WeaponSpec {
   spread: number;
   moveSpread: number;
   airSpread: number;
+  /** Right click looks through a scope, which removes the standing spread. */
+  scoped: boolean;
   /** Upward view kick per shot, in radians. Applied by the client only. */
   kick: number;
 }
 
 export const WEAPONS: readonly WeaponSpec[] = [
   {
-    label: "돌격소총", kind: "gun", automatic: true, damage: 17, headMultiplier: 1.6, range: 100,
+    label: "돌격소총", role: "거리를 가리지 않는 연사", slot: Slot.PRIMARY, pellets: 1, scoped: false, kind: "gun", automatic: true, damage: 17, headMultiplier: 1.6, range: 100,
     cooldownTicks: ticks(0.1), magazine: 30, reloadTicks: ticks(1.7),
     spread: 0.006, moveSpread: 0.012, airSpread: 0.03, kick: 0.007,
   },
   {
-    label: "권총", kind: "gun", automatic: false, damage: 28, headMultiplier: 1.8, range: 100,
+    label: "권총", role: "한 발씩 정확하게", slot: Slot.SECONDARY, pellets: 1, scoped: false, kind: "gun", automatic: false, damage: 28, headMultiplier: 1.8, range: 100,
     cooldownTicks: ticks(0.17), magazine: 12, reloadTicks: ticks(1.2),
     spread: 0.002, moveSpread: 0.006, airSpread: 0.02, kick: 0.014,
   },
   {
-    label: "단검", kind: "melee", automatic: true, damage: 50, headMultiplier: 1, range: 2.6,
+    label: "단검", role: "빠르게 두 번 베기", slot: Slot.MELEE, pellets: 1, scoped: false, kind: "melee", automatic: true, damage: 50, headMultiplier: 1, range: 2.6,
     cooldownTicks: ticks(0.55), magazine: 0, reloadTicks: 0,
     spread: 0, moveSpread: 0, airSpread: 0, kick: 0,
   },
   {
-    label: "수류탄", kind: "grenade", automatic: false, damage: 95, headMultiplier: 1, range: 0,
+    label: "수류탄", role: "던져서 폭발, 라운드당 1개", slot: Slot.UTILITY, pellets: 1, scoped: false, kind: "grenade", automatic: false, damage: 95, headMultiplier: 1, range: 0,
     cooldownTicks: ticks(0.6), magazine: 1, reloadTicks: 0,
+    spread: 0, moveSpread: 0, airSpread: 0, kick: 0,
+  },
+  {
+    label: "산탄총", role: "코앞에서 가장 강함", slot: Slot.PRIMARY, pellets: 8, scoped: false, kind: "gun", automatic: false,
+    damage: 11, headMultiplier: 1.25, range: 40, cooldownTicks: ticks(0.85), magazine: 6, reloadTicks: ticks(2.2),
+    spread: 0.07, moveSpread: 0.006, airSpread: 0.02, kick: 0.045,
+  },
+  {
+    label: "저격총", role: "우클릭 조준, 머리는 한 방", slot: Slot.PRIMARY, pellets: 1, scoped: true, kind: "gun", automatic: false,
+    damage: 80, headMultiplier: 2, range: 100, cooldownTicks: ticks(1.3), magazine: 5, reloadTicks: ticks(2.6),
+    spread: 0.05, moveSpread: 0.018, airSpread: 0.08, kick: 0.05,
+  },
+  {
+    label: "로켓 발사기", role: "엄폐물 뒤까지 폭발", slot: Slot.PRIMARY, pellets: 1, scoped: false, kind: "rocket", automatic: false,
+    damage: 90, headMultiplier: 1, range: 0, cooldownTicks: ticks(0.5), magazine: 1, reloadTicks: ticks(1.8),
+    spread: 0, moveSpread: 0, airSpread: 0, kick: 0.04,
+  },
+  {
+    label: "기관단총", role: "뛰면서 쏘는 근거리 연사", slot: Slot.SECONDARY, pellets: 1, scoped: false, kind: "gun", automatic: true,
+    damage: 11, headMultiplier: 1.3, range: 60, cooldownTicks: ticks(1 / 15), magazine: 24, reloadTicks: ticks(1.4),
+    spread: 0.026, moveSpread: 0.002, airSpread: 0.008, kick: 0.005,
+  },
+  {
+    label: "망치", role: "느리지만 길고 강한 한 방", slot: Slot.MELEE, pellets: 1, scoped: false, kind: "melee", automatic: true,
+    damage: 80, headMultiplier: 1, range: 3.2, cooldownTicks: ticks(1.1), magazine: 0, reloadTicks: 0,
+    spread: 0, moveSpread: 0, airSpread: 0, kick: 0,
+  },
+  {
+    label: "연막탄", role: "7초 동안 시야 차단, 라운드당 1개", slot: Slot.UTILITY, pellets: 1, scoped: false, kind: "grenade", automatic: false,
+    damage: 0, headMultiplier: 1, range: 0, cooldownTicks: ticks(0.6), magazine: 1, reloadTicks: 0,
     spread: 0, moveSpread: 0, airSpread: 0, kick: 0,
   },
 ];
 
 /** Delay before a freshly drawn weapon can fire. */
 export const SWITCH_TICKS = ticks(0.2);
+/** Time to raise a scope to the eye. Until then the shot is as wild as one from the hip. */
+export const SCOPE_TICKS = ticks(0.25);
+
+/** Weapon index per slot: primary, secondary, melee, utility. */
+export type Loadout = readonly [number, number, number, number];
+export const DEFAULT_LOADOUT: Loadout = [Arm.RIFLE, Arm.PISTOL, Arm.KNIFE, Arm.GRENADE];
+
+/** Weapons that fit a slot, in the order they are offered. */
+export const armsFor = (slot: number): number[] => WEAPONS.flatMap((w, arm) => (w.slot === slot ? [arm] : []));
+
+/** Makes a loadout out of anything. Whatever does not fit its slot becomes the standard weapon. */
+export function cleanLoadout(value: unknown): Loadout {
+  const wanted: readonly unknown[] = Array.isArray(value) ? value : [];
+  return DEFAULT_LOADOUT.map((standard, slot) =>
+    armsFor(slot).find((arm) => arm === wanted[slot]) ?? standard) as unknown as Loadout;
+}

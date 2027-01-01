@@ -4,7 +4,7 @@ import { Button } from "../src/shared/buttons.ts";
 import { overlapsAny } from "../src/shared/collision.ts";
 import { CROUCH_HEIGHT, PLAYER_HALF_WIDTH, SLIDE_SPEED, STAND_HEIGHT, WALK_SPEED } from "../src/shared/constants.ts";
 import { SIM_FIELDS, stepPlayer, type Command, type SimState } from "../src/shared/player.ts";
-import { Slot, WEAPONS } from "../src/shared/weapons.ts";
+import { Arm, Slot, WEAPONS } from "../src/shared/weapons.ts";
 import { command, DT, FLOOR, makeBox, makePlayer } from "./helpers.ts";
 
 const run = (s: SimState, cmd: Command, ticks: number, boxes = [FLOOR]) => {
@@ -116,42 +116,42 @@ describe("weapons", () => {
 
   test("the rifle fires at its rate, then reloads by itself when empty", () => {
     const s = makePlayer();
-    const rifle = WEAPONS[Slot.RIFLE]!;
+    const rifle = WEAPONS[Arm.RIFLE]!;
     expect(run(s, fire, rifle.cooldownTicks * rifle.magazine)).toHaveLength(rifle.magazine);
-    expect(s.rifleAmmo).toBe(0);
+    expect(s.primaryAmmo).toBe(0);
     run(s, command({ buttons: Button.FIRE }), rifle.cooldownTicks);
     expect(s.reloadTicks).toBeGreaterThan(0);
     run(s, command(), rifle.reloadTicks);
-    expect(s.rifleAmmo).toBe(rifle.magazine);
+    expect(s.primaryAmmo).toBe(rifle.magazine);
   });
 
   test("the pistol needs a fresh press for every shot", () => {
-    const s = makePlayer({ slot: Slot.PISTOL });
-    const held = command({ buttons: Button.FIRE, slot: Slot.PISTOL });
+    const s = makePlayer({ slot: Slot.SECONDARY });
+    const held = command({ buttons: Button.FIRE, slot: Slot.SECONDARY });
     expect(run(s, held, 60)).toHaveLength(1);
-    run(s, command({ slot: Slot.PISTOL }), 1);
+    run(s, command({ slot: Slot.SECONDARY }), 1);
     expect(run(s, held, 1)).toHaveLength(1);
   });
 
   test("there is one grenade per round", () => {
-    const s = makePlayer({ slot: Slot.GRENADE });
-    const throwIt = command({ buttons: Button.FIRE, slot: Slot.GRENADE });
+    const s = makePlayer({ slot: Slot.UTILITY });
+    const throwIt = command({ buttons: Button.FIRE, slot: Slot.UTILITY });
     expect(run(s, throwIt, 1)).toHaveLength(1);
-    run(s, command({ slot: Slot.GRENADE }), 120);
+    run(s, command({ slot: Slot.UTILITY }), 120);
     expect(run(s, throwIt, 1)).toHaveLength(0);
   });
 
   test("switching cancels a reload and does not skip a cooldown", () => {
-    const s = makePlayer({ rifleAmmo: 5 });
+    const s = makePlayer({ primaryAmmo: 5 });
     run(s, command({ buttons: Button.RELOAD }), 2);
     expect(s.reloadTicks).toBeGreaterThan(0);
     run(s, command({ slot: Slot.MELEE }), 1);
     expect(s.reloadTicks).toBe(0);
-    run(s, command({ slot: Slot.RIFLE }), 200);
-    expect(s.rifleAmmo).toBe(5);
+    run(s, command({ slot: Slot.PRIMARY }), 200);
+    expect(s.primaryAmmo).toBe(5);
 
     const m = makePlayer({ slot: Slot.MELEE, cooldown: 30 });
-    run(m, command({ slot: Slot.RIFLE }), 1);
+    run(m, command({ slot: Slot.PRIMARY }), 1);
     expect(m.cooldown).toBeGreaterThan(25);
   });
 });
