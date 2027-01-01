@@ -7,9 +7,13 @@ import { addSun } from "./light.ts";
 import { createWeapon, MUZZLE, type Weapon } from "./weapons.ts";
 
 const HEAVY: ReadonlySet<number> = new Set([Arm.SHOTGUN, Arm.SNIPER, Arm.LAUNCHER]);
-const PUMP_DELAY = 0.22;
-const PUMP_SECONDS = 0.36;
+const PUMP_DELAY = 0.05;
+const PUMP_SECONDS = 0.22;
 const PUMP_TRAVEL = 0.09;
+
+/** Where a gun sits while its sight is at the eye: in the middle, pointing straight ahead, below the reticle. */
+const AIMED = new THREE.Vector3(0, -0.27, -0.5);
+const AIM_AT = new THREE.Vector3();
 
 interface Rig { root: THREE.Group; weapon: Weapon; left: THREE.Group | null; rest: THREE.Vector3; tilt: THREE.Euler; }
 
@@ -57,6 +61,10 @@ function createRig(arm: number): Rig {
       weapon.root.position.set(0, -0.06, 0);
       weapon.root.rotation.set(1.15, 0, 0);
       return rig(null, at(fist.clone(), 0, 0, 0), new THREE.Vector3(0.26, -0.27, -0.58), new THREE.Euler(-0.1, 0.25, 0.05));
+    case Arm.KATANA:
+      weapon.root.position.set(0, -0.06, 0);
+      weapon.root.rotation.set(1, 0, 0);
+      return rig(null, at(fist.clone(), 0, 0, 0), new THREE.Vector3(0.22, -0.16, -0.54), new THREE.Euler(-0.25, 0.25, 0.14));
     case Arm.KNIFE: {
       // The fist is built around an upright bar, so lean it to fit a handle that points forward and up.
       weapon.root.position.set(0, -0.06, 0);
@@ -120,7 +128,7 @@ export class ViewModel {
     const rig = this.rigs[p.arm]!;
     const walk = Math.min(1, p.speed / 7) * 0.012;
     const dip = Math.sin(Math.PI * p.reloading);
-    const strike = p.arm === Arm.KNIFE ? this.swing : 0;
+    const strike = p.arm === Arm.KNIFE || p.arm === Arm.KATANA ? this.swing : 0;
     const smash = p.arm === Arm.HAMMER ? this.swing : 0;
     const thrown = WEAPONS[p.arm]!.kind === "grenade";
     const toss = thrown ? this.swing : 0;
@@ -134,6 +142,11 @@ export class ViewModel {
       rig.tilt.y + strike * 1.1 + dip * 0.12,
       rig.tilt.z - dip * 0.28 + strike * 0.7,
     );
+    if (p.aim > 0) {
+      const aim = THREE.MathUtils.smoothstep(p.aim, 0, 1);
+      this.holder.position.lerp(AIM_AT.copy(AIMED).setZ(AIMED.z + this.kick * 0.05), aim);
+      this.holder.rotation.set(this.holder.rotation.x * (1 - aim) + this.kick * 0.05 * aim, this.holder.rotation.y * (1 - aim), this.holder.rotation.z * (1 - aim));
+    }
     this.poseReload(rig, p);
 
     this.rigs.forEach((r, i) => { r.root.visible = i === p.arm; });

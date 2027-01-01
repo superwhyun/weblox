@@ -24,6 +24,7 @@ export interface PlayerPose extends Vec3 {
   right: number;
   grounded: boolean;
   sliding: boolean;
+  dashing: boolean;
   /** Index into WEAPONS. */
   arm: number;
   alive: boolean;
@@ -36,6 +37,8 @@ export interface HeldWeapon {
   /** Reload progress from 0 to 1, or 0 when not reloading. */
   reloading: number;
   empty: boolean;
+  /** How far the sight is raised to the eye, from 0 to 1. */
+  aim: number;
 }
 
 /** One complete picture. Objects missing from the lists disappear from the screen. */
@@ -63,6 +66,8 @@ export interface GameView {
   playerAttack(id: string, arm: number): void;
   tracer(from: Vec3, to: Vec3): void;
   impact(at: Vec3, kind: Impact): void;
+  /** HP taken from an opponent, shown where the hit landed. */
+  damage(at: Vec3, amount: number, kind: "body" | "head" | "kill"): void;
   explosion(at: Vec3, radius: number): void;
   /** Side view of a weapon for the menu, as an image address. */
   picture(arm: number): string;

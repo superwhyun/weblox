@@ -269,15 +269,16 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
     for (const hit of hits) {
       const victim = this.state.players.get(hit.victimId);
       if (!victim?.alive) { continue; }
-      victim.hp = Math.max(0, victim.hp - hit.damage);
+      const lost = Math.min(victim.hp, hit.damage);
+      victim.hp -= lost;
       victim.alive = victim.hp > 0;
       if (hit.attackerId !== hit.victimId) {
         this.clients.get(hit.attackerId)?.send("hit", {
-          damage: hit.damage, head: hit.head, killed: !victim.alive, at: hit.at,
+          damage: lost, head: hit.head, killed: !victim.alive, at: hit.at,
         } satisfies ServerMessages["hit"]);
       }
       this.clients.get(hit.victimId)?.send("hurt", {
-        damage: hit.damage, from: hit.from,
+        damage: lost, from: hit.from,
       } satisfies ServerMessages["hurt"]);
     }
   }

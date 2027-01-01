@@ -7,6 +7,13 @@ interface Effect { object: THREE.Object3D; age: number; life: number; update: (t
 const WHITE_STAR: readonly (readonly [string, number])[] = [["#3d0410", 1.12], ["#ffffff", 1]];
 const GOLD_STAR: readonly (readonly [string, number])[] = [["#5c1a05", 1.12], ["#ffd02b", 1], ["#fffbe0", 0.5]];
 const DUST: readonly (readonly [string, number])[] = [["#6d7388", 1.15], ["#eef1f6", 1]];
+const NUMBER_COLORS = { body: "#ffffff", head: "#ffd02b", kill: "#ff4a3d" } as const;
+/** Height of a damage number, as a share of half the window height. */
+const NUMBER_SIZE = 0.13;
+const NUMBER_LIFE = 0.85;
+const RIGHT = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0);
+
 const TRAIL_POINTS = 26;
 const TRAIL_LIFE = 0.55;
 
@@ -19,6 +26,7 @@ const fade = (object: THREE.Object3D, opacity: number): void => {
 /** Frees what an effect created for itself. Shared geometry is kept. */
 function release(object: THREE.Object3D, shared: ReadonlySet<THREE.BufferGeometry>): void {
   object.traverse((o) => {
+    if (o instanceof THREE.Sprite) { o.material.dispose(); }
     if (!(o instanceof THREE.Mesh)) { return; }
     if (!shared.has(o.geometry)) { o.geometry.dispose(); }
     o.material.dispose();
@@ -72,10 +80,11 @@ class Trail {
 export class Effects {
   private active: Effect[] = [];
   private readonly trails = new Map<string, Trail>();
+  private readonly numbers = new Map<string, THREE.Texture>();
   private readonly cube = new THREE.BoxGeometry(1, 1, 1);
   private readonly shared = new Set<THREE.BufferGeometry>([this.cube]);
 
-  constructor(private readonly scene: THREE.Scene, private readonly camera: THREE.Camera) {}
+  constructor(private readonly scene: THREE.Scene, private readonly camera: THREE.PerspectiveCamera) {}
 
   tracer(from: Vec3, to: Vec3): void {
     const a = new THREE.Vector3(from.x, from.y, from.z);
@@ -153,6 +162,41 @@ export class Effects {
         puff.scale.setScalar(Math.sin(Math.PI * Math.min(1, 0.15 + t * 0.85)));
       });
     }
+  }
+
+  /** A number that pops up at the hit, rises, and fades. It keeps its size at any distance and through a scope. */
+  damage(at: Vec3, amount: number, kind: keyof typeof NUMBER_COLORS): void {
+    const texture = this.numberTexture(String(amount), NUMBER_COLORS[kind]);
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false, depthWrite: false, transparent: true }));
+    sprite.renderOrder = 20;
+    const side = (Math.random() - 0.5) * 0.3;
+    const grow = kind === "body" ? 1 : 1.35;
+    this.add(sprite, NUMBER_LIFE, (t) => {
+      const distance = this.camera.position.distanceTo(new THREE.Vector3(at.x, at.y, at.z));
+      const unit = distance * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+      const size = unit * NUMBER_SIZE * grow * (1 + 0.6 * Math.max(0, 1 - t * 8));
+      sprite.scale.set(size * 2, size, 1);
+      sprite.position.set(at.x, at.y, at.z)
+        .addScaledVector(RIGHT.setFromMatrixColumn(this.camera.matrixWorld, 0), unit * (0.1 + side))
+        .addScaledVector(UP, unit * (0.08 + 0.2 * Math.sqrt(t)));
+      sprite.material.opacity = t < 0.6 ? 1 : 1 - (t - 0.6) / 0.4;
+    });
+  }
+
+  /** There are at most a few hundred different numbers, so each is drawn once and kept. */
+  private numberTexture(text: string, color: string): THREE.Texture {
+    const key = text + color;
+    const known = this.numbers.get(key);
+    if (known) { return known; }
+    const canvas = Object.assign(document.createElement("canvas"), { width: 256, height: 128 });
+    const pen = canvas.getContext("2d")!;
+    Object.assign(pen, { font: '400 100px "Black Han Sans", sans-serif', textAlign: "center", textBaseline: "middle", lineJoin: "round", lineWidth: 20, strokeStyle: "#17141f", fillStyle: color });
+    pen.strokeText(text, 128, 68);
+    pen.fillText(text, 128, 68);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    this.numbers.set(key, texture);
+    return texture;
   }
 
   explosion(at: Vec3, radius: number): void {

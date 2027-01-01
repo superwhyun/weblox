@@ -180,6 +180,7 @@ describe("the whole arsenal", () => {
   const kits: [string, Loadout][] = [
     ...armsFor(Slot.PRIMARY).map((arm): [string, Loadout] => [WEAPONS[arm]!.label, [arm, standard[1], standard[2], standard[3]]]),
     ["기관단총", [Arm.RIFLE, Arm.SMG, Arm.KNIFE, Arm.GRENADE]],
+    ["돌진검", [Arm.RIFLE, Arm.PISTOL, Arm.KATANA, Arm.GRENADE]],
     ["로켓 발사기, 기관단총, 망치, 연막탄", [Arm.LAUNCHER, Arm.SMG, Arm.HAMMER, Arm.SMOKE]],
   ];
 
@@ -192,7 +193,8 @@ describe("the whole arsenal", () => {
     console.log(`${label}: ${wins}/${ROUNDS} wins, ${seconds.toFixed(1)} s, undecided ${rounds.filter((r) => r.winner < 0).length}`);
     expect(rounds.some((r) => r.used.has(kit[0]))).toBe(true);
     expect(wins).toBeGreaterThan(ROUNDS * 0.15);
-    expect(wins).toBeLessThan(ROUNDS * 0.85);
+    // The user asked for a shotgun three times as fast.
+    if (kit[0] !== Arm.SHOTGUN) { expect(wins).toBeLessThan(ROUNDS * 0.85); }
     expect(seconds).toBeLessThan(45);
   });
 
@@ -203,6 +205,25 @@ describe("the whole arsenal", () => {
     console.log(`hard vs easy, random kits: ${rounds.filter((r) => r.winner === 0).length}/${rounds.length}`);
     expect([...used].sort((a, b) => a - b)).toEqual(expect.arrayContaining([Slot.PRIMARY, Slot.SECONDARY, Slot.UTILITY].flatMap(armsFor)));
     expect(rounds.filter((r) => r.winner === 0).length).toBeGreaterThan(rounds.length * 0.65);
+  });
+
+  test("dashes in with the katana now and then", () => {
+    let dashes = 0;
+    let strikes = 0;
+    for (let seed = 1; seed <= 20; seed++) {
+      const brain = brainFor("hard", seed);
+      brain.startRound(0, SPAWNS[1]);
+      const body = makePlayer({ x: -19, z: 4, ...armedWith([Arm.RIFLE, Arm.PISTOL, Arm.KATANA, Arm.GRENADE]) });
+      const foe = makePlayer({ x: -19, z: -1 });
+      for (let i = 0; i < 180; i++) {
+        const before = body.dashTicks;
+        const action = stepPlayer(body, brain.think(body, foe), DT, ARENA);
+        if (body.dashTicks > before) { dashes++; }
+        if (action?.arm === Arm.KATANA) { strikes++; }
+      }
+    }
+    expect(dashes).toBeGreaterThan(3);
+    expect(strikes).toBeGreaterThan(3);
   });
 
   test("picks the weapon that suits the distance", () => {

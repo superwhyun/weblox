@@ -169,13 +169,13 @@ describe("the contract with the client", () => {
     for (let i = 0; i < 12_000; i++) {
       if (i % 20 === 0) {
         current = command({
-          buttons: Math.floor(random() * 256) | Button.FORWARD, yaw: random() * 6, slot: Math.floor(random() * 4),
+          buttons: Math.floor(random() * 512) | Button.FORWARD, yaw: random() * 6, slot: Math.floor(random() * 4),
         });
       }
       cmds.push(current);
     }
-    const a = makePlayer({ ...SPAWNS[0] });
-    const b = makePlayer({ ...SPAWNS[0] });
+    const a = makePlayer({ ...SPAWNS[0], melee: Arm.KATANA });
+    const b = makePlayer({ ...SPAWNS[0], melee: Arm.KATANA });
     let highest = 0;
     for (const cmd of cmds) {
       stepPlayer(a, cmd, DT, ARENA);

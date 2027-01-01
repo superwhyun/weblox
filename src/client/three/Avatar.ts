@@ -10,7 +10,7 @@ const LOW_HIP = HIP_HEIGHT - (STAND_HEIGHT - CROUCH_HEIGHT);
 /** Small weapons are drawn a little larger than life, so that they can be told apart from afar. */
 const WEAPON_SCALE: Record<number, number> = {
   [Arm.RIFLE]: 0.85, [Arm.PISTOL]: 1.05, [Arm.KNIFE]: 1.15, [Arm.GRENADE]: 1.3, [Arm.SHOTGUN]: 0.9, [Arm.SNIPER]: 0.85,
-  [Arm.LAUNCHER]: 0.95, [Arm.SMG]: 1, [Arm.HAMMER]: 1.15, [Arm.SMOKE]: 1.3,
+  [Arm.LAUNCHER]: 0.95, [Arm.SMG]: 1, [Arm.HAMMER]: 1.15, [Arm.SMOKE]: 1.3, [Arm.KATANA]: 1.05,
 };
 const DISTANT_INK = 0.5;
 const STRIDE = 0.4;
@@ -32,6 +32,7 @@ const HOLDS: Record<number, Hold> = {
   [Arm.LAUNCHER]: { weapon: v(0.27, 0.04, -0.16), turn: new THREE.Euler(), right: v(0.28, -0.04, -0.15), left: v(0.24, -0.02, -0.38) },
   [Arm.SMG]: { weapon: v(0.1, -0.06, -0.3), turn: new THREE.Euler(), right: v(0.11, -0.13, -0.28), left: v(0.07, -0.12, -0.46) },
   [Arm.HAMMER]: { weapon: v(0.26, -0.12, -0.36), turn: new THREE.Euler(1, 0.15, 0), right: v(0.26, -0.14, -0.33), left: v(-0.24, -0.24, -0.24) },
+  [Arm.KATANA]: { weapon: v(0.26, -0.12, -0.36), turn: new THREE.Euler(0.8, 0.2, 0), right: v(0.26, -0.14, -0.33), left: v(-0.24, -0.24, -0.24) },
   [Arm.SMOKE]: { weapon: v(0.28, 0.02, -0.34), turn: new THREE.Euler(), right: v(0.29, -0.03, -0.31), left: v(-0.24, -0.2, -0.3) },
 };
 
@@ -127,7 +128,7 @@ export class Avatar {
     this.hip = ease(this.hip, HIP_HEIGHT + (LOW_HIP - HIP_HEIGHT) * low, 24);
     this.torso.position.y = this.hip - bounce;
 
-    const lean = p.forward * 0.018 * (1 - this.slide);
+    const lean = Math.min(p.forward * 0.018, 0.4) * (1 - this.slide);
     this.torso.rotation.set(-lean + this.slide * 0.22, 0, -p.right * 0.012);
     this.head.rotation.set(p.pitch * 0.7 + lean - this.slide * 0.22, 0, 0);
     this.poseLegs(p, pace, speed);

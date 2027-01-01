@@ -17,7 +17,8 @@ import type { CameraPose, GameView, HeldWeapon, PlayerPose } from "./view.ts";
 const TELEPORT_DISTANCE = 4;
 const STRIDE_METRES = 2.6;
 const SLIDE_TILT = 0.045;
-const SCOPE_ZOOM = 3.6;
+/** The view widens a little during a dash. */
+const DASH_ZOOM = 0.86;
 /**
  * Average gap between prediction and server, in metres, that points to a bug.
  * Dying causes one harmless jump, because the client hears about it half a round trip late.
@@ -37,6 +38,9 @@ export class Game {
   private stride = 0;
   private wasSliding = false;
   private wasReloading = false;
+  private wasDashing = false;
+  private foeDashing = false;
+  private rush = 1;
 
   constructor(private readonly room: Room<any, DuelState>, private readonly self: Player, private readonly deps: Deps) {
     this.predict = Predict.get(room, { mode: "lerp", delay: INTERP_DELAY_MS });
@@ -76,7 +80,7 @@ export class Game {
     hud.update(this.room.state, this.self, this.foe(), this.sim, this.room.clock.smoothedRtt());
     view.drawFrame(dt, {
       camera: this.cameraPose(dt),
-      weapon: this.sim.alive && !isScoped(this.sim) ? this.heldWeapon() : null,
+      weapon: this.sim.alive && !(isScoped(this.sim) && WEAPONS[armOf(this.sim)]!.scoped) ? this.heldWeapon() : null,
       players: this.otherPlayers(),
       grenades: [...this.room.state.grenades].map(([id, g]) => ({ id, ...this.positionOf(g), arm: g.arm, yaw: g.yaw, pitch: g.pitch })),
       smokes: [...this.room.state.smokes].map(([id, { x, y, z }]) => ({ id, x, y, z })),
@@ -102,8 +106,9 @@ export class Game {
     this.eyeY = soft ? eye + (this.eyeY - eye) * Math.exp(-22 * dt) : eye;
     const tilt = this.sim.slideTicks > 0 ? SLIDE_TILT : 0;
     this.roll += (tilt - this.roll) * Math.min(1, dt * 12);
-    controls.zoom = 1 + (SCOPE_ZOOM - 1) * (this.sim.alive ? this.sim.scopeTicks / SCOPE_TICKS : 0) ** 2;
-    return { zoom: controls.zoom, x: at.x, y: this.eyeY, z: at.z, yaw: controls.yaw, pitch: controls.viewPitch, roll: this.roll };
+    controls.zoom = this.sim.alive ? 1 + (WEAPONS[armOf(this.sim)]!.zoom - 1) * (this.sim.scopeTicks / SCOPE_TICKS) ** 2 : 1;
+    this.rush += ((this.sim.dashTicks > 0 ? DASH_ZOOM : 1) - this.rush) * Math.min(1, dt * 18);
+    return { zoom: controls.zoom * this.rush, x: at.x, y: this.eyeY, z: at.z, yaw: controls.yaw, pitch: controls.viewPitch, roll: this.roll };
   }
 
   private otherPlayers(): PlayerPose[] {
@@ -113,14 +118,14 @@ export class Game {
         id, ...this.positionOf(p),
         yaw: this.predict.value(p, "yaw"), pitch: this.predict.value(p, "pitch"), height: this.predict.value(p, "height"),
         forward: -p.vx * Math.sin(p.yaw) - p.vz * Math.cos(p.yaw), right: p.vx * Math.cos(p.yaw) - p.vz * Math.sin(p.yaw),
-        grounded: p.grounded, sliding: p.slideTicks > 0, arm: [p.primary, p.secondary, p.melee, p.utility][p.slot] ?? DEFAULT_LOADOUT[0], alive: p.alive,
+        grounded: p.grounded, sliding: p.slideTicks > 0, dashing: p.dashTicks > 0, arm: [p.primary, p.secondary, p.melee, p.utility][p.slot] ?? DEFAULT_LOADOUT[0], alive: p.alive,
       }));
   }
 
   private heldWeapon(): HeldWeapon {
     const s = this.sim;
     return {
-      arm: armOf(s), speed: Math.hypot(s.vx, s.vz), grounded: s.grounded, empty: ammoOf(s, s.slot) === 0,
+      aim: s.scopeTicks / SCOPE_TICKS, arm: armOf(s), speed: Math.hypot(s.vx, s.vz), grounded: s.grounded, empty: ammoOf(s, s.slot) === 0,
       reloading: s.reloadTicks > 0 ? 1 - s.reloadTicks / WEAPONS[armOf(s)]!.reloadTicks : 0,
     };
   }
@@ -131,6 +136,12 @@ export class Game {
     const sliding = s.slideTicks > 0;
     if (sliding && !this.wasSliding) { sound.slide(); }
     if (s.reloadTicks > 0 && !this.wasReloading) { sound.reload(); }
+    if (s.dashTicks > 0 && !this.wasDashing) { sound.dash(); }
+    this.wasDashing = s.dashTicks > 0;
+    const foe = this.foe();
+    const foeDashing = foe !== undefined && foe.dashTicks > 0;
+    if (foeDashing && !this.foeDashing) { sound.dash(this.volumeAt(foe)); }
+    this.foeDashing = foeDashing;
     this.wasSliding = sliding;
     this.wasReloading = s.reloadTicks > 0;
     if (s.grounded && !sliding && s.alive) { this.stride += Math.hypot(s.vx, s.vz) * dt; }
@@ -180,6 +191,7 @@ export class Game {
       hud.hit(m.head, m.killed);
       if (m.killed) { sound.kill(); } else { sound.hit(m.head); }
       view.impact(m.at, m.head ? "head" : "body");
+      view.damage(m.at, m.damage, m.killed ? "kill" : m.head ? "head" : "body");
     });
     this.on("hurt", (m) => {
       const eye = eyeOf(this.sim);

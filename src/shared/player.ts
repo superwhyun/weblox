@@ -7,7 +7,9 @@ import {
 } from "./constants.ts";
 import { moveAxis, overlapsAny } from "./collision.ts";
 import type { Vec3 } from "./vec.ts";
-import { DEFAULT_LOADOUT, SCOPE_TICKS, Slot, SLOT_COUNT, SWITCH_TICKS, WEAPONS, type Loadout, type WeaponSpec } from "./weapons.ts";
+import {
+  Arm, DASH_COOLDOWN_TICKS, DASH_SPEED, DASH_TICKS, DEFAULT_LOADOUT, SCOPE_TICKS, Slot, SLOT_COUNT, SWITCH_TICKS, WEAPONS, type Loadout, type WeaponSpec,
+} from "./weapons.ts";
 
 /** Everything the shared step reads or writes. Structural, so it fits both the schema and a plain copy. */
 export interface SimState extends Vec3 {
@@ -29,6 +31,9 @@ export interface SimState extends Vec3 {
   secondaryAmmo: number;
   utilities: number;
   scopeTicks: number;
+  dashTicks: number;
+  dashCooldown: number;
+  dashLatch: boolean;
   cooldown: number;
   reloadTicks: number;
   triggerLatch: boolean;
@@ -39,7 +44,7 @@ export interface SimState extends Vec3 {
 export const SIM_FIELDS = [
   "x", "y", "z", "vx", "vy", "vz", "height", "grounded", "slideTicks", "slideCooldown", "slideLatch",
   "alive", "frozen", "slot", "primary", "secondary", "melee", "utility",
-  "primaryAmmo", "secondaryAmmo", "utilities", "scopeTicks", "cooldown", "reloadTicks",
+  "primaryAmmo", "secondaryAmmo", "utilities", "scopeTicks", "dashTicks", "dashCooldown", "dashLatch", "cooldown", "reloadTicks",
   "triggerLatch", "shotSeq",
 ] as const satisfies readonly (keyof SimState)[];
 
@@ -54,7 +59,7 @@ export const eyeOf = (s: Vec3 & { height: number }): Vec3 =>
 export const armedWith = (loadout: Loadout) => ({
   primary: loadout[Slot.PRIMARY], secondary: loadout[Slot.SECONDARY], melee: loadout[Slot.MELEE], utility: loadout[Slot.UTILITY],
   primaryAmmo: WEAPONS[loadout[Slot.PRIMARY]]!.magazine, secondaryAmmo: WEAPONS[loadout[Slot.SECONDARY]]!.magazine, utilities: 1,
-  scopeTicks: 0, cooldown: 0, reloadTicks: 0, triggerLatch: false,
+  scopeTicks: 0, dashTicks: 0, dashCooldown: 0, dashLatch: false, cooldown: 0, reloadTicks: 0, triggerLatch: false,
 });
 
 /** Values a player starts every round with, apart from position. */
@@ -77,12 +82,15 @@ export function stepPlayer(s: SimState, cmd: Command, dt: number, boxes: readonl
 
 function stepMovement(s: SimState, cmd: Command, dt: number, boxes: readonly Box[]): void {
   const buttons = s.frozen ? 0 : cmd.buttons;
+  updateDash(s, has(buttons, Button.AIM), cmd.yaw);
   const slideHeld = has(buttons, Button.SLIDE);
 
-  updateSlide(s, slideHeld);
+  if (s.dashTicks === 0) { updateSlide(s, slideHeld); }
   const crouching = s.slideTicks > 0 || (slideHeld && s.grounded);
   updateHeight(s, crouching, boxes);
-  if (s.slideTicks > 0) {
+  if (s.dashTicks > 0) {
+    // Keeps the direction it started in.
+  } else if (s.slideTicks > 0) {
     const drag = Math.max(0, 1 - SLIDE_DRAG * dt);
     s.vx *= drag;
     s.vz *= drag;
@@ -101,6 +109,24 @@ function stepMovement(s: SimState, cmd: Command, dt: number, boxes: readonly Box
 
   moveHorizontal(s, dt, wasGrounded && !jumped, boxes);
   moveVertical(s, dt, wasGrounded && !jumped, boxes);
+}
+
+/** One press of the right button gives one dash, straight ahead. It leaves no speed behind when it ends. */
+function updateDash(s: SimState, held: boolean, yaw: number): void {
+  if (s.dashCooldown > 0) { s.dashCooldown--; }
+  if (s.dashTicks > 0 && --s.dashTicks === 0) {
+    const keep = Math.min(1, WALK_SPEED / Math.max(Math.hypot(s.vx, s.vz), 0.01));
+    s.vx *= keep;
+    s.vz *= keep;
+  }
+  const pressed = held && !s.dashLatch;
+  s.dashLatch = held;
+  if (!pressed || armOf(s) !== Arm.KATANA || s.dashCooldown > 0) { return; }
+  if (s.slideTicks > 0) { endSlide(s); }
+  s.vx = -Math.sin(yaw) * DASH_SPEED;
+  s.vz = -Math.cos(yaw) * DASH_SPEED;
+  s.dashTicks = DASH_TICKS;
+  s.dashCooldown = DASH_COOLDOWN_TICKS;
 }
 
 function endSlide(s: SimState): void {
@@ -204,6 +230,7 @@ export const ammoOf = (s: SimState, slot: number): number =>
 export const loadoutOf = (s: SimState): Loadout => [s.primary, s.secondary, s.melee, s.utility];
 /** Index of the weapon in hand. */
 export const armOf = (s: SimState): number => loadoutOf(s)[s.slot] ?? s.primary;
+/** True once the sight of the weapon in hand is at the eye. */
 export const isScoped = (s: SimState): boolean => s.scopeTicks >= SCOPE_TICKS;
 
 function setAmmo(s: SimState, slot: number, value: number): void {
@@ -227,7 +254,7 @@ function stepWeapons(s: SimState, cmd: Command): Action | null {
     if (s.reloadTicks === 0) { setAmmo(s, s.slot, weapon.magazine); }
   }
 
-  const aiming = weapon.scoped && s.reloadTicks === 0 && !s.frozen && has(cmd.buttons, Button.AIM);
+  const aiming = weapon.zoom > 1 && s.reloadTicks === 0 && !s.frozen && has(cmd.buttons, Button.AIM);
   s.scopeTicks = aiming ? Math.min(SCOPE_TICKS, s.scopeTicks + 1) : 0;
 
   const trigger = has(cmd.buttons, Button.FIRE);
