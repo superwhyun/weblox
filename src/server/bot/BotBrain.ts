@@ -1,7 +1,7 @@
 import type { Box } from "../../shared/arena.ts";
 import { Button } from "../../shared/buttons.ts";
 import { rayWorld } from "../../shared/collision.ts";
-import type { TargetPose } from "../../shared/combat.ts";
+import { isBehind, type TargetPose } from "../../shared/combat.ts";
 import { GRAVITY, MAX_HP, TICK_RATE } from "../../shared/constants.ts";
 import { ROCKET_SPEED, smokeBetween, THROW_LIFT, THROW_SPEED } from "../../shared/grenade.ts";
 import { ammoOf, eyeOf, isScoped, loadoutOf, type Command, type SimState } from "../../shared/player.ts";
@@ -184,7 +184,9 @@ export class BotBrain {
     if (this.chargeTicks > 0 && self.slot === Slot.MELEE && self.dashCooldown === 0 && offBy < 0.15) { buttons |= Button.AIM; }
     if (WEAPONS[arm]!.scoped) { buttons |= Button.AIM; }
     const ready = this.seenTicks >= this.skill.reactionTicks && offBy < 0.03 + 0.3 / Math.max(distance, 1);
-    if (ready && (!WEAPONS[arm]!.scoped || isScoped(self)) && this.holdTrigger(self, slot)) { buttons |= Button.FIRE; }
+    if (ready && (!WEAPONS[arm]!.scoped || isScoped(self)) && this.holdTrigger(self, slot)) {
+      buttons |= WEAPONS[arm]!.backstab && isBehind(self, foe) ? Button.AIM : Button.FIRE;
+    }
     return this.command(buttons, slot);
   }
 

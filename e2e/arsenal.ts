@@ -130,7 +130,19 @@ try {
   await a.waitForTimeout(40);
   await shoot(a, "quick-melee");
   await a.waitForTimeout(700);
-  check("F stabs and gives the rifle back", hpOf(idB) === 50 && (await sim(a)).quick === 0, hpOf(idB));
+  check("F stabs and gives the rifle back", hpOf(idB) === 60 && (await sim(a)).quick === 0, hpOf(idB));
+  for (const [side, yaw, left] of [["front", Math.PI, 60], ["back", 0, 0]] as const) {
+    await stage(Arm.KNIFE, 2.4);
+    await b.evaluate((y) => { (window as any).__duel.controls.yaw = y; }, yaw);
+    await a.waitForTimeout(400);
+    await a.mouse.down({ button: "right" });
+    await a.waitForTimeout(40);
+    await a.mouse.up({ button: "right" });
+    await shoot(a, `stab-${side}`);
+    await a.waitForTimeout(300);
+    check(`a stab from the ${side} leaves ${left} HP`, hpOf(idB) === left, hpOf(idB));
+  }
+
   await stage(Arm.RIFLE, 9);
   await a.keyboard.down("KeyG");
   await a.waitForTimeout(1900);

@@ -37,12 +37,15 @@ function duel(levels: [BotLevel, BotLevel], seed: number, loadouts: [Loadout, Lo
     return b;
   });
   const used = new Set<number>();
+  const yaws = [SPAWNS[0].yaw, SPAWNS[1].yaw];
   let flying: { arm: number; owner: 0 | 1; body: GrenadeBody }[] = [];
   let smokes: (Vec3 & { ticks: number })[] = [];
   for (let tick = 0; tick < 90 * 60; tick++) {
     for (const i of [0, 1] as const) {
-      const foe = bodies[(1 - i) as 0 | 1];
+      const other = bodies[(1 - i) as 0 | 1];
+      const foe = { ...other, yaw: yaws[1 - i]! };
       const cmd = brains[i]!.think(bodies[i], foe, smokes, hp[i]);
+      yaws[i] = cmd.yaw;
       const action = stepPlayer(bodies[i], cmd, DT, ARENA);
       if (!action) { continue; }
       used.add(action.arm);
@@ -265,6 +268,21 @@ describe("the whole arsenal", () => {
     let healed = false;
     for (let i = 0; i < 240; i++) { healed ||= stepPlayer(body, medic.think(body, null, [], 30), DT, ARENA)?.kind === "heal"; }
     expect(healed).toBe(true);
+  });
+
+  test("stabs with the knife when it is behind someone, and slashes otherwise", () => {
+    const attack = (yaw: number) => {
+      const brain = brainFor("hard");
+      brain.startRound(0, SPAWNS[1]);
+      const body = makePlayer({ x: -19, z: 4, slot: Slot.MELEE });
+      for (let i = 0; i < 120; i++) {
+        const { buttons } = brain.think(body, { ...makePlayer({ x: -19, z: 2.4 }), yaw });
+        if (buttons & (Button.FIRE | Button.AIM)) { return buttons & (Button.FIRE | Button.AIM); }
+      }
+      return 0;
+    };
+    expect(attack(0)).toBe(Button.AIM);
+    expect(attack(Math.PI)).toBe(Button.FIRE);
   });
 
   test("holds a grenade so that it goes off soon after landing", () => {

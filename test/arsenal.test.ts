@@ -149,6 +149,15 @@ describe("submachine gun and hammer", () => {
     expect(loss(Arm.RIFLE)).toBeGreaterThan(1);
   });
 
+  test("the right button stabs with the knife at the pace of a slash, and F always slashes", () => {
+    const s = makePlayer({ slot: Slot.MELEE });
+    const stabs = run(s, Button.AIM, 100, Slot.MELEE);
+    expect(stabs.every((a) => a.stab)).toBe(true);
+    expect(stabs).toHaveLength(run(makePlayer({ slot: Slot.MELEE }), Button.FIRE, 100, Slot.MELEE).length);
+    expect(run(makePlayer(), Button.QUICK_MELEE | Button.AIM, 1)[0]!.stab).toBeUndefined();
+    expect(run(carrying([Arm.RIFLE, Arm.PISTOL, Arm.HAMMER, Arm.GRENADE], { slot: Slot.MELEE }), Button.AIM, 60, Slot.MELEE)).toHaveLength(0);
+  });
+
   test("the hammer reaches further than the knife and swings half as often", () => {
     const s = makePlayer();
     const swing = (arm: number) => resolveShots(s, 0, 0, { kind: "melee", arm, seq: 1 }, target(-3.6), [FLOOR])[0]!.hit;

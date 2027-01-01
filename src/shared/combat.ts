@@ -8,8 +8,21 @@ import { WEAPONS } from "./weapons.ts";
 /** Extra reach around a target for melee swings, in metres. */
 const MELEE_PADDING = 0.35;
 
-export interface TargetPose extends Vec3 { height: number; }
+/** `yaw` is where the target looks. Without it nobody counts as behind them. */
+export interface TargetPose extends Vec3 { height: number; yaw?: number; }
+/** `head` marks any critical hit: one in the head, or a stab in the back. */
 export interface ShotResult { from: Vec3; to: Vec3; hit: boolean; head: boolean; damage: number; }
+
+/** Being behind someone means within 60 degrees of the line straight out of their back. */
+const BACK_COSINE = Math.cos(Math.PI / 3);
+
+export function isBehind(attacker: Vec3, target: TargetPose): boolean {
+  if (target.yaw === undefined) { return false; }
+  const dx = attacker.x - target.x;
+  const dz = attacker.z - target.z;
+  // The view direction is (-sin, -cos), so the back points the other way.
+  return Math.sin(target.yaw) * dx + Math.cos(target.yaw) * dz > BACK_COSINE * Math.hypot(dx, dz);
+}
 
 /** Repeatable pseudo-random value in [0, 1), so both sides agree on the spread of a shot. */
 function noise(seed: number): number {
@@ -63,6 +76,9 @@ export function resolveShot(
   const at = Math.min(bodyAt, headAt);
   if (at >= wall) { return miss; }
 
+  if (action.stab && weapon.backstab && isBehind(shooter, target)) {
+    return { from, to: along(from, dir, at), hit: true, head: true, damage: weapon.backstab };
+  }
   const head = headAt < bodyAt && weapon.headMultiplier > 1;
   const damage = Math.round(weapon.damage * (head ? weapon.headMultiplier : 1));
   return { from, to: along(from, dir, at), hit: true, head, damage };

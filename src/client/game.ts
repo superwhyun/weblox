@@ -155,7 +155,7 @@ export class Game {
   private onAttack(state: SimState, cmd: Command, action: Action): void {
     const { sound, controls, view, hud } = this.deps;
     if (action.kind === "heal") { sound.healed(); hud.healed(); return; }
-    view.attack(action.arm);
+    view.attack(action.arm, action.stab);
     if (action.kind === "grenade") { sound.throwing(); return; }
     sound.shot(action.arm);
     controls.kick(WEAPONS[action.arm]!.kick);

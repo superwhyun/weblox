@@ -117,6 +117,24 @@ describe("DuelRoom", () => {
     view.lastSeenBy = original;
   });
 
+  test("a stab in the back is judged by where the victim was looking on the attacker's screen", async () => {
+    const ctx = await setup();
+    await goLive(ctx);
+    ctx.player(1).assign({ z: 2, yaw: 0 });
+    await sleep(300);
+    const view = (ctx.room as any).rewind;
+    const original = view.lastSeenBy.bind(view);
+    view.lastSeenBy = () => view.at((ctx.room as any).clock.elapsedTime - 150);
+    send(ctx, 0, { slot: Slot.MELEE }, 15);
+    await sleep(50);
+    // The victim turns round at the last moment.
+    ctx.player(1).yaw = Math.PI;
+    await sleep(40);
+    send(ctx, 0, { slot: Slot.MELEE, buttons: Button.AIM, pitch: -0.1 });
+    await until("the kill", () => !ctx.player(1).alive, 1500);
+    view.lastSeenBy = original;
+  });
+
   test("a grenade flies, explodes, and hurts", async () => {
     const ctx = await setup();
     await goLive(ctx);
