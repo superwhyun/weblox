@@ -7,10 +7,16 @@ import type { RewardRow } from "./rewards.ts";
 export interface MeResponse {
   /** Null for a guest. */
   loginId: string | null;
+  /** The nickname that other players see. */
+  name: string | null;
   address: string | null;
   rewardsOn: boolean;
   rewards: RewardRow[];
+  /** Won, but not final on the blockchain yet. */
+  openMicros: number;
 }
+/** What the wallet holds, as exact text such as "12.5". */
+export interface BalanceResponse { amount: string; }
 export interface ChallengeResponse { nonce: string; message: string; }
 
 /** Codes the client has an explanation for. */
@@ -19,6 +25,7 @@ export type LoginProblem =
   | "badId" | "badPassword" | "idTaken" | "wrongPassword";
 
 export const ME_PATH = "/api/me";
+export const BALANCE_PATH = "/api/balance";
 export const LOGIN_PATH = "/api/login";
 export const SIGN_UP_PATH = "/api/signup";
 export const LOGOUT_PATH = "/api/logout";

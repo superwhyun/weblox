@@ -1,9 +1,9 @@
 import "./account.css";
-import type { AccountSummary } from "../../shared/accounts.ts";
 import { BOT_LABELS } from "../../shared/bots.ts";
+import { MAX_NAME_LENGTH } from "../../shared/constants.ts";
 import { MAX_ID_LENGTH, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, type MeResponse } from "../../shared/login.ts";
 import { coins, REWARD_RULES, type RewardRow, type RewardStatus } from "../../shared/rewards.ts";
-import { changePassword, changePasswordWithWallet, fetchMe, logIn, loginWithWallet, logOut, signUp } from "../account.ts";
+import { changePassword, changePasswordWithWallet, fetchBalance, fetchMe, logIn, loginWithWallet, logOut, rename, signUp } from "../account.ts";
 import { make } from "../dom.ts";
 import { explain } from "./explain.ts";
 import { watchWallets, type Wallet } from "./providers.ts";
@@ -18,6 +18,8 @@ const REFRESH_MS = 30_000;
 
 const short = (address: string): string => `${address.slice(0, 6)}…${address.slice(-4)}`;
 const day = new Intl.DateTimeFormat("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+/** Exact numbers stay text until here. Cuts nothing off, because the coin has six decimals. */
+const amount = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 6 });
 const hint = (text: string): HTMLElement => make("p", "account-hint", text);
 
 function rewardRow({ micros, status, at }: RewardRow): HTMLElement {
@@ -26,17 +28,17 @@ function rewardRow({ micros, status, at }: RewardRow): HTMLElement {
   return li;
 }
 
-function field(label: string, name: string, autocomplete: AutoFill): { label: HTMLLabelElement; input: HTMLInputElement } {
+function field(label: string, name: string, autocomplete: string): { label: HTMLLabelElement; input: HTMLInputElement } {
   const input = make("input");
   input.id = `account-${name}`;
   input.name = name;
-  input.autocomplete = autocomplete;
+  input.setAttribute("autocomplete", autocomplete);
   input.required = true;
   const el = make("label", "", label);
   el.htmlFor = input.id;
   return { label: el, input };
 }
-function passwordField(label: string, name: string, autocomplete: AutoFill): ReturnType<typeof field> {
+function passwordField(label: string, name: string, autocomplete: string): ReturnType<typeof field> {
   const made = field(label, name, autocomplete);
   made.input.type = "password";
   made.input.minLength = MIN_PASSWORD_LENGTH;
@@ -49,12 +51,14 @@ export class AccountPanel {
   private readonly panel = make("section", "account");
   private readonly body = make("div");
   private readonly problem = make("p", "account-problem");
+  private readonly balance = make("strong", "", "확인하는 중");
   private wallets: readonly Wallet[] = [];
   private me: MeResponse | null = null;
   private timer = 0;
 
-  /** `onAccount` gets null when the name field should stay as it is. */
-  constructor(before: HTMLElement, private readonly nickname: () => string, private readonly onAccount: (account: AccountSummary | null) => void) {
+  /** `onLoad` runs whenever the server has said who is signed in, `onChange` after the player changed something. */
+  constructor(before: HTMLElement, private readonly nickname: () => string,
+    private readonly events: { onLoad: (isMember: boolean) => void; onChange: () => void }) {
     const title = make("h2", "", "계정과 보상");
     title.id = "account-title";
     this.panel.setAttribute("aria-labelledby", title.id);
@@ -72,6 +76,8 @@ export class AccountPanel {
     try {
       this.me = await fetchMe();
       this.draw();
+      this.events.onLoad(this.me.loginId !== null);
+      if (this.me.address) { void this.loadBalance(this.me.address); }
     } catch (error) {
       console.error(error);
       if (!this.me) { this.body.replaceChildren(make("p", "", "계정 정보를 불러오지 못했다.")); }
@@ -85,6 +91,16 @@ export class AccountPanel {
   private async refreshQuietly(): Promise<void> {
     if (this.body.querySelector("input:focus")) { this.timer = window.setTimeout(() => void this.refreshQuietly(), REFRESH_MS); return; }
     await this.refresh();
+  }
+
+  /** Keeps the last amount on screen while asking again, but never shows one that could not be confirmed. */
+  private async loadBalance(address: string): Promise<void> {
+    const text = await fetchBalance().then((exact) => `${amount.format(Number(exact))} CGC`).catch((error) => {
+      console.error(error);
+      return "지금은 확인할 수 없다";
+    });
+    if (this.me?.address !== address) { return; }
+    this.balance.textContent = text;
   }
 
   private draw(): void {
@@ -101,21 +117,25 @@ export class AccountPanel {
     ];
   }
 
-  private signedIn({ loginId, address, rewards, rewardsOn }: MeResponse): HTMLElement[] {
+  private signedIn({ loginId, name, address, rewards, rewardsOn, openMicros }: MeResponse): HTMLElement[] {
     const rules = make("p", "", rewardsOn ? RULES : "보상 지급은 아직 준비 중이다.");
     const notice = make("p", "account-notice", NOTICE);
-    const parts: HTMLElement[] = [make("p", "account-who", `아이디 ${loginId}`)];
+    const parts: HTMLElement[] = [make("p", "account-who", `${name} (아이디 ${loginId})`)];
     if (address) {
       const wallet = make("p", "account-who account-wallet", `월렛 ${short(address)}`);
       wallet.title = address;
       const list = make("ul", "reward-list");
       list.append(...rewards.map(rewardRow));
-      parts.push(wallet, rules, notice, list);
+      const held = make("p", "account-balance", "보유 ");
+      held.append(this.balance);
+      parts.push(wallet, held);
+      if (openMicros > 0) { parts.push(hint(`확정을 기다리는 보상 ${coins(openMicros)} CGC는 따로 센다. 확정되기 전에 보유량에 먼저 보일 수 있다.`)); }
+      parts.push(rules, notice, list);
     } else {
       parts.push(rules, hint("월렛을 연결한 뒤에 이긴 경기부터 보상을 받는다. 연결하면 월렛만으로도 로그인할 수 있다. 서명만 하며 비용은 없다."), notice,
         ...this.walletButtons("연결", (w) => this.login(loginWithWallet(w.provider))));
     }
-    return [...parts, this.passwordForm(address !== null), this.button("로그아웃", async () => { await logOut(); await this.changed(null); })];
+    return [...parts, this.nameForm(name ?? ""), this.passwordForm(address !== null), this.button("로그아웃", async () => { await logOut(); this.balance.textContent = "확인하는 중"; await this.changed(); })];
   }
 
   private loginForm(): HTMLElement {
@@ -140,6 +160,21 @@ export class AccountPanel {
     return form;
   }
 
+  private nameForm(name: string): HTMLElement {
+    const details = make("details");
+    const form = make("form");
+    const next = field("이름", "name", "nickname");
+    next.input.value = name;
+    next.input.maxLength = MAX_NAME_LENGTH;
+    const save = this.button("바꾸기", async () => {});
+    save.type = "submit";
+    save.onclick = null;
+    form.onsubmit = (e) => { e.preventDefault(); void this.run(() => this.login(rename(next.input.value))); };
+    form.append(next.label, next.input, save);
+    details.append(make("summary", "", "이름 바꾸기"), form);
+    return details;
+  }
+
   private passwordForm(hasWallet: boolean): HTMLElement {
     const details = make("details");
     const form = make("form");
@@ -150,7 +185,7 @@ export class AccountPanel {
     save.onclick = null;
     form.onsubmit = (e) => {
       e.preventDefault();
-      void this.run(async () => { await changePassword(current.input.value, next.input.value); await this.changed(null); });
+      void this.run(async () => { await changePassword(current.input.value, next.input.value); await this.changed(); });
     };
     form.append(current.label, current.input, next.label, next.input, save);
     if (hasWallet) {
@@ -158,7 +193,7 @@ export class AccountPanel {
         ...this.walletButtons("으로 확인하고 바꾸기", async (w) => {
           if (!next.input.reportValidity()) { return; }
           await changePasswordWithWallet(w.provider, next.input.value);
-          await this.changed(null);
+          await this.changed();
         }));
     }
     details.append(make("summary", "", "비밀번호 바꾸기"), form);
@@ -197,10 +232,10 @@ export class AccountPanel {
     }
   }
 
-  private async login(attempt: Promise<AccountSummary>): Promise<void> { await this.changed(await attempt); }
+  private async login(attempt: Promise<unknown>): Promise<void> { await attempt; await this.changed(); }
 
-  private async changed(account: AccountSummary | null): Promise<void> {
-    this.onAccount(account);
+  private async changed(): Promise<void> {
+    this.events.onChange();
     await this.refresh();
   }
 }

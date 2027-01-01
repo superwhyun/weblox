@@ -1,9 +1,10 @@
 import express, { type Request, type Router } from "express";
 import type { SignInResponse } from "../../shared/accounts.ts";
 import {
-  cleanLoginId, isGoodPassword, LOGIN_PATH, LOGOUT_PATH, ME_PATH, PASSWORD_PATH, SIGN_UP_PATH, WALLET_CHALLENGE_PATH, WALLET_LOGIN_PATH,
-  type ChallengeResponse, type MeResponse,
+  BALANCE_PATH, cleanLoginId, isGoodPassword, LOGIN_PATH, LOGOUT_PATH, ME_PATH, PASSWORD_PATH, SIGN_UP_PATH, WALLET_CHALLENGE_PATH, WALLET_LOGIN_PATH,
+  type BalanceResponse, type ChallengeResponse, type MeResponse,
 } from "../../shared/login.ts";
+import type { Balances } from "../rewards/Balances.ts";
 import { cleanName } from "../names.ts";
 import type { Account, AccountStore } from "./AccountStore.ts";
 import { onError, refuse, tokenOf, visitorOf } from "./http.ts";
@@ -13,11 +14,13 @@ import type { WalletLogin } from "./WalletLogin.ts";
 
 const WINDOW_MS = 10 * 60_000;
 const NO_CONTENT = 204;
+const NOT_FOUND = 404;
+const UNAVAILABLE = 503;
 /** In ten minutes. Guesses are counted per visitor and per ID, so many visitors cannot share the work on one ID. */
 const LIMITS = { challenges: 60, guessesPerVisitor: 30, guessesPerId: 20, signUps: 30 };
 
 /** Signing up, and the two ways in: an ID with a password, and a wallet. */
-export function loginApi(store: AccountStore, wallets: WalletLogin, limits = LIMITS): Router {
+export function loginApi(store: AccountStore, wallets: WalletLogin, balances: Pick<Balances, "of">, limits = LIMITS): Router {
   const router = express.Router();
   const json = express.json({ limit: "2kb" });
   const challenges = new RateLimit(limits.challenges, WINDOW_MS);
@@ -30,10 +33,26 @@ export function loginApi(store: AccountStore, wallets: WalletLogin, limits = LIM
     const me = store.findByToken(tokenOf(req));
     res.set("Cache-Control", "no-store").json({
       loginId: me && store.passwords.idOf(me.id),
+      name: me && me.name,
       address: me && store.walletOf(me.id),
       rewardsOn: store.rewardsOn,
       rewards: me ? store.rewards.recent(me.id) : [],
+      openMicros: me ? store.rewards.openMicros(me.id) : 0,
     } satisfies MeResponse);
+  });
+
+  /** Apart from the rest, because the blockchain can be slow or away. */
+  router.get(BALANCE_PATH, async (req, res) => {
+    const me = store.findByToken(tokenOf(req));
+    const wallet = me && store.walletOf(me.id);
+    res.set("Cache-Control", "no-store");
+    if (!wallet) { res.status(NOT_FOUND).json({ error: "no wallet" }); return; }
+    try {
+      res.json({ amount: await balances.of(wallet) } satisfies BalanceResponse);
+    } catch (error) {
+      console.error("[rewards] balance not read:", error instanceof Error ? error.message : error);
+      res.status(UNAVAILABLE).json({ error: "balance not available" });
+    }
   });
 
   router.post(LOGIN_PATH, json, async (req, res) => {

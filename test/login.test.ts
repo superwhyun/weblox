@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { SignInResponse } from "../src/shared/accounts.ts";
 import { cleanLoginId, type ChallengeResponse, type MeResponse } from "../src/shared/login.ts";
 import { AccountStore } from "../src/server/accounts/AccountStore.ts";
@@ -143,12 +143,13 @@ test("IDs are compared without case, and only simple ones are allowed", () => {
 describe("login API", () => {
   const [SECRET, CHANGED, FROM_WALLET, WRONG] = Array.from({ length: 4 }, () => crypto.randomUUID()) as [string, string, string, string];
   const LIMITS = { challenges: 100, guessesPerVisitor: 100, guessesPerId: 100, signUps: 100 };
+  let balanceOf: (wallet: string) => Promise<string>;
   let store: AccountStore;
   let base: string;
   let close: () => void;
   const listen = (limits = LIMITS) => {
     store = new AccountStore(":memory:", true);
-    const server = express().use(loginApi(store, new WalletLogin(CHAIN, [ORIGIN]), limits)).listen(0);
+    const server = express().use(loginApi(store, new WalletLogin(CHAIN, [ORIGIN]), { of: (wallet) => balanceOf(wallet) }, limits)).listen(0);
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
     close = () => server.close();
   };
@@ -175,7 +176,7 @@ describe("login API", () => {
   test("an account with a wallet opens with the password and with the wallet", async () => {
     const { token, account } = await withPassword();
     expect((await post("wallet/login", await prove(), { token })).status).toBe(200);
-    expect(await look(token)).toEqual({ loginId: "chulsoo", address: wallet.address.toLowerCase(), rewardsOn: true, rewards: [] });
+    expect(await look(token)).toEqual({ loginId: "chulsoo", name: "철수", openMicros: 0, address: wallet.address.toLowerCase(), rewardsOn: true, rewards: [] });
     expect((await post("logout", {}, { token })).status).toBe(204);
     expect((await look(token)).loginId).toBeNull();
     for (const answer of [await post("login", { id: "CHULSOO", password: SECRET }), await post("wallet/login", await prove())]) {
@@ -183,6 +184,21 @@ describe("login API", () => {
       expect(back.account.tag).toBe(account.tag);
       expect(store.findByToken(back.token)?.id).toBe(account.id);
     }
+  });
+
+  test("shows what the wallet holds to its owner, and says so when it cannot be read", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    balanceOf = async (asked) => (asked === wallet.address.toLowerCase() ? "12.5" : "0");
+    const ask = (token = "") => fetch(`${base}/balance`, { headers: { Authorization: `Bearer ${token}` } });
+    const { token } = await withPassword();
+    expect([(await ask()).status, (await ask(token)).status]).toEqual([404, 404]);
+    await post("wallet/login", await prove(), { token });
+    const byPassword = await (await post("login", { id: "chulsoo", password: SECRET })).json() as SignInResponse;
+    expect(await (await ask(byPassword.token)).json()).toEqual({ amount: "12.5" });
+    balanceOf = () => Promise.reject(new Error("away"));
+    const failed = await ask(token);
+    expect([failed.status, await failed.json()]).toEqual([503, { error: "balance not available" }]);
+    vi.restoreAllMocks();
   });
 
   test("a wallet cannot sign in or join before someone has signed up", async () => {

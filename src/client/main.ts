@@ -4,7 +4,7 @@ import { CloseCode } from "@colyseus/sdk";
 import { BOT_ID, BOT_LABELS, BOT_LEVELS } from "../shared/bots.ts";
 import { isContested, newMatch, type Phase } from "../shared/match.ts";
 import { ARMOR_SLOT } from "../shared/weapons.ts";
-import { identify, type Identity } from "./account.ts";
+import { hasKey, identity, type Identity } from "./account.ts";
 import { Controls } from "./controls.ts";
 import { Game } from "./game.ts";
 import { byId, Hud } from "./hud.ts";
@@ -29,10 +29,12 @@ const sound = new Sound();
 const hud = new Hud();
 const loadout = new LoadoutPanel(byId("menu"), (slot, choice) => (slot === ARMOR_SLOT ? view.armorPicture(choice) : view.picture(choice)));
 const ranking = new RankingPanel(byId("menu"), byId("hud"), () => void accountPanel.refresh());
-const accountPanel = new AccountPanel(byId("status"), () => byId<HTMLInputElement>("name").value, (account) => {
-  // Starting a game renames the account to what this field says, so it has to show the right name.
-  if (account) { byId<HTMLInputElement>("name").value = account.name; localStorage.setItem(NAME_KEY, account.name); }
-  void ranking.refresh();
+/** Members already have a name, so only guests are asked for one. */
+const askForName = (on: boolean): void => { byId("guest-name").hidden = !on; };
+askForName(!hasKey());
+const accountPanel = new AccountPanel(byId("status"), () => byId<HTMLInputElement>("name").value, {
+  onLoad: (isMember) => askForName(!isMember),
+  onChange: () => void ranking.refresh(),
 });
 let game: Game | null = null;
 
@@ -104,6 +106,7 @@ function showHome(message: string): void {
   byId("pause").hidden = true;
   byId("join-form").hidden = false;
   accountPanel.show(true);
+  void accountPanel.refresh();
   history.replaceState(null, "", location.pathname);
   showJoinChoices();
   setStatus(message);
@@ -155,11 +158,6 @@ function setUpMenu(): void {
   name.value = localStorage.getItem(NAME_KEY) ?? "";
   const form = byId<HTMLFormElement>("join-form");
   showJoinChoices();
-  /** A problem with accounts must not stop people from playing. That match is just not ranked. */
-  const whoAmI = (): Promise<Identity> => identify(name.value).catch((error) => {
-    console.error(error);
-    return { name: name.value };
-  });
   const attempt = async (connect: (identity: Identity) => Promise<DuelConnection>, explain: () => string): Promise<boolean> => {
     const buttons = form.querySelectorAll("button");
     buttons.forEach((b) => { b.disabled = true; });
@@ -167,7 +165,7 @@ function setUpMenu(): void {
     sound.unlock();
     try {
       localStorage.setItem(NAME_KEY, name.value);
-      await start(await connect(await whoAmI()));
+      await start(await connect(identity(name.value)));
       void ranking.refresh();
       void accountPanel.refresh();
       return true;

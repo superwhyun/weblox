@@ -17,3 +17,5 @@
 .account-row { display: flex; gap: 0.5rem; }
 .account summary { margin-top: 0.9rem; font-size: 0.85rem; font-weight: 700; cursor: pointer; }
 .account .account-notice { padding: 0.5rem 0.7rem; font-weight: 700; background: var(--sun-light); border: 2px solid var(--ink); border-radius: 5px 10px 6px 11px; }
+.account .account-balance { font-weight: 700; }
+.account-balance strong { margin-left: 0.2rem; font: 400 1.5rem var(--display); }
