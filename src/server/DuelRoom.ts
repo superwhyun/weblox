@@ -102,6 +102,7 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
   private addBot(level: BotLevel) {
     this.maxClients = 1;
     this.paused = true;
+    this.ranked.playAgainst(level);
     this.brain = new BotBrain(SKILLS[level], NAV, ARENA);
     this.seat(BOT_ID, `AI ${BOT_LABELS[level]}`);
   }

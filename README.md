@@ -66,7 +66,7 @@ npm start
 - 이미 다른 계정에 연결된 월렛이면 그 계정이 열린다. 로그아웃하면 원래 계정으로 돌아온다.
 - 일반 개인키 월렛만 지원한다. 스마트 계약 월렛은 지원하지 않는다.
 
-보상은 [Metanomic](https://github.com/superwhyun/metanomics)을 통해 CGC로 지급한다. 2인 대전에서 이기면 1 CGC를 주며, 하루 3번, 같은 상대는 하루 1번까지이다.
+보상은 [Metanomic](https://github.com/superwhyun/metanomics)을 통해 CGC로 지급한다. 사람을 이기거나 AI 어려움을 이기면 1 CGC를 준다. 합쳐서 하루 3번까지이며, 모두 AI로 채워도 된다. 같은 사람을 이긴 것은 하루 1번만 인정한다.
 상대가 나가서 이긴 경기는 3라운드 이상 이겼을 때만 인정한다. 서버 전체는 하루 50 CGC까지이다. 하루는 한국 시각 자정에 바뀐다.
 숫자는 `src/shared/rewards.ts`의 `REWARD_RULES`에 있다. 한 사람이 계정을 여러 개 만드는 것은 막지 못하며, 한도가 손실을 제한한다.
 

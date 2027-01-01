@@ -1,11 +1,16 @@
+import type { BotLevel } from "./bots.ts";
+
 /** Coins paid to winners who signed in with a wallet. The server decides; the client only explains. */
 export const MICROS = 1_000_000;
 
 export const REWARD_RULES = {
   /** One millionth of a coin, so that no amount is ever a fraction. */
   microsPerWin: 1 * MICROS,
+  /** Wins against people and against the computer together. */
   winsPerDay: 3,
   winsPerOpponentPerDay: 1,
+  /** The only computer opponent worth a reward. */
+  botLevel: "hard" as BotLevel,
   /** An opponent who leaves early does not earn the winner anything. */
   minRoundsWon: 3,
   /** For the whole server, whoever wins. This is the most that cheating can cost in a day. */

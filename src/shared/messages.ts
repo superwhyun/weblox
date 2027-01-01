@@ -10,6 +10,6 @@ export interface ServerMessages {
   /** You were damaged, from this world position. */
   hurt: { damage: number; from: Vec3 };
   explosion: { at: Vec3; radius: number };
-  /** A match between two people was decided. */
+  /** A match was decided that counts for the ranking or for rewards. */
   rating: RatingMessage;
 }

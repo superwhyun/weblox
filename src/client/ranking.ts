@@ -19,6 +19,10 @@ const NO_REWARD: Record<NoRewardReason, string> = {
 };
 const describeReward = (note: RewardNote): string =>
   ("micros" in note ? `보상 ${coins(note.micros)} CGC를 보내는 중` : NO_REWARD[note.reason]);
+function describeResult(result: RatingMessage): string {
+  if (result.ranked) { return `${result.rating}점 (${result.delta > 0 ? "+" : ""}${result.delta})`; }
+  return result.reason === "computer" ? describeReward(result.reward) : UNRANKED[result.reason];
+}
 const RESULT_PHASES = new Set(["roundEnd", "matchEnd"]);
 
 const recordOf = ({ wins, losses }: { wins: number; losses: number }): string => `${wins}승 ${losses}패`;
@@ -48,7 +52,7 @@ export class RankingPanel {
   private readonly list = make("ol", "rank-list");
   private readonly points = make("p", "rank-points");
 
-  /** `onResult` runs after a match between two people. */
+  /** `onResult` runs after a match that counts for the ranking or for rewards. */
   constructor(menu: HTMLElement, hud: HTMLElement, private readonly onResult: () => void) {
     const panel = make("section", "ranking");
     const title = make("h2", "", "순위");
@@ -75,9 +79,7 @@ export class RankingPanel {
 
   follow(room: DuelConnection): void {
     room.onMessage("rating", (result: RatingMessage) => {
-      this.points.textContent = result.ranked
-        ? `${result.rating}점 (${result.delta > 0 ? "+" : ""}${result.delta})`
-        : UNRANKED[result.reason];
+      this.points.textContent = describeResult(result);
       if (result.ranked && result.reward) { this.points.append(make("small", "", describeReward(result.reward))); }
       this.points.hidden = false;
       void this.refresh();

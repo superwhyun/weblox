@@ -26,10 +26,11 @@ export interface SignInResponse { token: string; account: AccountSummary; }
 export interface RankingResponse { top: RankRow[]; me: AccountSummary | null; }
 
 export type UnrankedReason = "sameAccount" | "guest" | "error";
-/** Sent to each player when a match between two people is decided. */
+/** Sent when a match between two people is decided, or when beating the computer may earn a reward. */
 export type RatingMessage =
   | { ranked: true; rating: number; delta: number; reward?: RewardNote }
-  | { ranked: false; reason: UnrankedReason };
+  | { ranked: false; reason: UnrankedReason }
+  | { ranked: false; reason: "computer"; reward: RewardNote };
 
 export const SIGN_IN_PATH = "/api/account";
 export const RANKING_PATH = "/api/ranking";

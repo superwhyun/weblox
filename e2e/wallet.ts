@@ -81,7 +81,7 @@ async function enter(page: Page, url: string, name: string): Promise<void> {
 }
 const duelOf = (page: Page) => page.evaluate(() => (window as any).__duel.room.roomId as string);
 const waitPhase = (page: Page, phase: string) =>
-  page.waitForFunction((p) => (window as any).__duel.room.state.phase === p, phase, { timeout: 15_000 });
+  page.waitForFunction((p) => (window as any).__duel?.room.state.phase === p, phase, { timeout: 15_000 });
 
 try {
   const [a, b] = [await open(true), await open(false)];
@@ -132,6 +132,19 @@ try {
     await a.locator(".wallet").scrollIntoViewIfNeeded();
     await a.screenshot({ path: `${SHOTS}wallet-5-${width}.png` });
   }
+  await a.setViewportSize({ width: 1280, height: 900 });
+  await a.click("#solo button:nth-of-type(3)");
+  await waitPhase(a, "live");
+  const botRoom = matchMaker.getLocalRoomById(await duelOf(a)) as any;
+  botRoom.match = { ...botRoom.match, scores: botRoom.state.players.get("bot").team === 0 ? [0, 4] : [4, 0] };
+  botRoom.state.players.get("bot").hp = 0;
+  await waitText(a, ".rank-points", "보상 1 CGC");
+  await a.screenshot({ path: `${SHOTS}wallet-6-bot.png` });
+  check("beating the hard computer opponent earns a reward", true);
+  await a.evaluate(() => document.exitPointerLock());
+  await a.click("#leave");
+  await a.waitForSelector("#join-form", { state: "visible" });
+  check("and changes no points", (await text(a, ".rank-me"))!.includes("1016점 · 1위 · 1승 0패"), await text(a, ".rank-me"));
   await a.click(".wallet button");
   await waitText(a, ".wallet", "MetaMask 로그인");
   check("signing out closes the account", !(await text(a, ".rank-me"))!.includes(tag));
