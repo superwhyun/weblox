@@ -9,7 +9,9 @@ import { RateLimit } from "../src/server/accounts/RateLimit.ts";
 
 let store: AccountStore;
 beforeEach(() => { store = new AccountStore(":memory:"); });
-const add = (name: string) => store.create(name).account;
+let members = 0;
+const signUp = (to: AccountStore, name: string) => to.signUp(`id${++members}`, "hash", name)!;
+const add = (name: string) => signUp(store, name).account;
 const beat = (winnerId: number, loserId: number) =>
   store.record({ winnerId, loserId, winnerScore: 5, loserScore: 2, forfeit: false });
 
@@ -24,7 +26,7 @@ describe("eloGain", () => {
 
 describe("AccountStore", () => {
   test("only the right key opens an account", () => {
-    const { token, account } = store.create("철수");
+    const { token, account } = signUp(store, "철수");
     expect(store.findByToken(token)).toMatchObject({ id: account.id, name: "철수", rating: START_RATING });
     for (const bad of ["", "nope", undefined, 5, { token }]) { expect(store.findByToken(bad)).toBeNull(); }
   });
@@ -70,7 +72,7 @@ describe("AccountStore", () => {
     try {
       const path = join(dir, "nested", "db.sqlite");
       const first = new AccountStore(path);
-      const { token } = first.create("철수");
+      const { token } = signUp(first, "철수");
       first.close();
       const second = new AccountStore(path);
       expect(second.findByToken(token)?.name).toBe("철수");

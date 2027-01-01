@@ -4,7 +4,7 @@ import { CloseCode } from "@colyseus/sdk";
 import { BOT_ID, BOT_LABELS, BOT_LEVELS } from "../shared/bots.ts";
 import { isContested, newMatch, type Phase } from "../shared/match.ts";
 import { ARMOR_SLOT } from "../shared/weapons.ts";
-import { signIn, type Identity } from "./account.ts";
+import { identify, type Identity } from "./account.ts";
 import { Controls } from "./controls.ts";
 import { Game } from "./game.ts";
 import { byId, Hud } from "./hud.ts";
@@ -14,7 +14,7 @@ import { enter, enterBotGame, forgetSeat, inviteLink, invitedRoom, resumeSeat, t
 import { Sound } from "./sound.ts";
 import { ThreeView } from "./three/ThreeView.ts";
 import type { GameView } from "./view.ts";
-import { WalletPanel } from "./wallet/WalletPanel.ts";
+import { AccountPanel } from "./login/AccountPanel.ts";
 
 const NAME_KEY = "weblox.name";
 const NO_SERVER = "서버에 연결할 수 없다.";
@@ -28,8 +28,8 @@ const controls = new Controls(canvas);
 const sound = new Sound();
 const hud = new Hud();
 const loadout = new LoadoutPanel(byId("menu"), (slot, choice) => (slot === ARMOR_SLOT ? view.armorPicture(choice) : view.picture(choice)));
-const ranking = new RankingPanel(byId("menu"), byId("hud"), () => void wallet.refresh());
-const wallet = new WalletPanel(byId("status"), () => byId<HTMLInputElement>("name").value, (account) => {
+const ranking = new RankingPanel(byId("menu"), byId("hud"), () => void accountPanel.refresh());
+const accountPanel = new AccountPanel(byId("status"), () => byId<HTMLInputElement>("name").value, (account) => {
   // Starting a game renames the account to what this field says, so it has to show the right name.
   if (account) { byId<HTMLInputElement>("name").value = account.name; localStorage.setItem(NAME_KEY, account.name); }
   void ranking.refresh();
@@ -103,6 +103,7 @@ function showHome(message: string): void {
   byId("menu").hidden = false;
   byId("pause").hidden = true;
   byId("join-form").hidden = false;
+  accountPanel.show(true);
   history.replaceState(null, "", location.pathname);
   showJoinChoices();
   setStatus(message);
@@ -128,6 +129,7 @@ async function start(room: DuelConnection): Promise<void> {
   if (import.meta.env.DEV) { Object.assign(window, { __duel: { room, game, controls } }); }
 
   byId("join-form").hidden = true;
+  accountPanel.show(false);
   byId("pause").hidden = false;
   byId<HTMLInputElement>("link").value = inviteLink(room.roomId);
   ranking.follow(room);
@@ -154,7 +156,7 @@ function setUpMenu(): void {
   const form = byId<HTMLFormElement>("join-form");
   showJoinChoices();
   /** A problem with accounts must not stop people from playing. That match is just not ranked. */
-  const identify = (): Promise<Identity> => signIn(name.value).catch((error) => {
+  const whoAmI = (): Promise<Identity> => identify(name.value).catch((error) => {
     console.error(error);
     return { name: name.value };
   });
@@ -165,8 +167,9 @@ function setUpMenu(): void {
     sound.unlock();
     try {
       localStorage.setItem(NAME_KEY, name.value);
-      await start(await connect(await identify()));
+      await start(await connect(await whoAmI()));
       void ranking.refresh();
+      void accountPanel.refresh();
       return true;
     } catch (error) {
       console.error(error);
@@ -216,7 +219,7 @@ function setUpMenu(): void {
 
 setUpMenu();
 void ranking.refresh();
-void wallet.refresh();
+void accountPanel.refresh();
 resumeSeat().then((room) => room && start(room)).catch((error) => {
   console.error(error);
   setStatus("이전 경기로 돌아가지 못했다.");

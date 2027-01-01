@@ -23,6 +23,8 @@ export interface RankRow {
 }
 
 export interface SignInResponse { token: string; account: AccountSummary; }
+/** Null for a guest. */
+export interface AccountResponse { account: AccountSummary | null; }
 export interface RankingResponse { top: RankRow[]; me: AccountSummary | null; }
 
 export type UnrankedReason = "sameAccount" | "guest" | "error";
@@ -32,5 +34,5 @@ export type RatingMessage =
   | { ranked: false; reason: UnrankedReason }
   | { ranked: false; reason: "computer"; reward: RewardNote };
 
-export const SIGN_IN_PATH = "/api/account";
+export const ACCOUNT_PATH = "/api/account";
 export const RANKING_PATH = "/api/ranking";

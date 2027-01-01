@@ -28,6 +28,13 @@ const phase = (page: Page, want: string) =>
   page.waitForFunction((w) => (window as any).__duel?.room.state?.phase === w, want, { timeout: 15_000 });
 const roomId = (page: Page) => page.evaluate(() => (window as any).__duel.room.roomId as string);
 /** A disposed room no longer accepts its own invite link. */
+/** Only members are scored. */
+const signUp = (page: Page, id: string) => page.evaluate(async ([wanted, secret]) => {
+  const answer = await fetch("/api/signup", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: wanted, password: secret }),
+  });
+  localStorage.setItem("weblox.account", (await answer.json()).token);
+}, [id, crypto.randomUUID()]);
 async function isGone(page: Page, id: string): Promise<boolean> {
   await page.waitForTimeout(300);
   return page.evaluate(async (room) => {
@@ -68,10 +75,12 @@ try {
   check("the computer's room is gone", await isGone(a, solo));
 
   // A second room from the same page, then a match between people.
+  await signUp(a, "first");
   await a.click("#join");
   await a.waitForSelector("#link", { state: "visible" });
   check("the weapon list is not duplicated", await a.locator("#slots li").count() === 4);
   await b.goto(await a.inputValue("#link"));
+  await signUp(b, "second");
   check("an invited player sees only the way in", await b.textContent("#join") === "대결 입장" && await b.isHidden("#solo"));
   await b.click("#join");
   await phase(b, "live");

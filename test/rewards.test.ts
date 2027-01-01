@@ -20,8 +20,15 @@ let wallets = 0;
 beforeEach(() => { store = new AccountStore(":memory:", true); vi.spyOn(console, "error").mockImplementation(() => {}); });
 afterEach(() => { vi.restoreAllMocks(); });
 
-const rich = (to = store) => to.openWallet(`0x${String(++wallets).padStart(40, "0")}`, "", "W").account.id;
-const poor = (to = store) => to.create("N").account.id;
+let members = 0;
+const signUp = (to: AccountStore) => to.signUp(`id${++members}`, "hash", "N")!;
+const withWallet = (to = store) => {
+  const { token, account } = signUp(to);
+  expect(to.openWallet(`0x${String(++wallets).padStart(40, "0")}`, token)).toMatchObject({ token });
+  return account;
+};
+const rich = (to = store) => withWallet(to).id;
+const poor = (to = store) => signUp(to).account.id;
 const win = (winnerId: number, loserId: number, { score = 5, now = NOON, to = store } = {}) =>
   to.record({ winnerId, loserId, winnerScore: score, loserScore: 0, forfeit: score < 5 }, now).reward;
 const PAID = { micros: REWARD_RULES.microsPerWin };
@@ -44,6 +51,13 @@ describe("who earns a reward", () => {
     expect(win(a, b, { now: NOON + DAY })).toEqual(PAID);
     expect(store.rewards.recent(a)).toHaveLength(2);
     expect(store.rewards.recent(b)).toEqual([]);
+  });
+  test("a win from before the wallet joined is never paid", () => {
+    const { token, account } = signUp(store);
+    expect(store.rewardBotWin(account.id, NOON)).toEqual({ reason: "noWallet" });
+    store.openWallet("0xfeed", token);
+    expect(store.rewards.open("pending")).toEqual([]);
+    expect(store.rewardBotWin(account.id, NOON)).toEqual(PAID);
   });
   test("not without a wallet, and not for an opponent who left early", () => {
     expect(win(poor(), poor())).toEqual({ reason: "noWallet" });
@@ -73,7 +87,7 @@ describe("who earns a reward", () => {
     expect(new AccountStore(":memory:").rewardBotWin(1, NOON)).toBeNull();
   });
   test("only the hard computer opponent, and only for winning", () => {
-    const account = store.openWallet("0xfeed", "", "W").account;
+    const account = withWallet();
     const settle = (level: BotLevel, winner: Team) => {
       const seats = new RankedSeats(store);
       seats.playAgainst(level);
@@ -191,11 +205,11 @@ test("rewards from before the computer paid are kept, with their progress", () =
     const raw = new DatabaseSync(path);
     raw.exec("ALTER TABLE rewards RENAME TO keep; DROP INDEX rewards_by_account; DROP INDEX rewards_by_time; DROP INDEX rewards_open;");
     raw.exec(REWARD_SCHEMA);
-    raw.exec("INSERT INTO rewards SELECT * FROM keep; DROP TABLE keep; PRAGMA user_version = 2;");
+    raw.exec("INSERT INTO rewards SELECT * FROM keep; DROP TABLE keep; DROP TABLE passwords; PRAGMA user_version = 2;");
     raw.close();
     const store = new AccountStore(path, true);
     expect(store.rewards.open("accepted")).toEqual([expect.objectContaining({ ref, operationId: "op" })]);
-    expect(store.rewardBotWin(a, NOON)).toEqual(PAID);
+    expect(store.rewardBotWin(rich(store), NOON)).toEqual(PAID);
     store.close();
   } finally { rmSync(dir, { recursive: true }); }
 });
