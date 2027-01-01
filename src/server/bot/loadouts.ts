@@ -1,8 +1,8 @@
-import { armsFor, SLOT_COUNT, type Loadout } from "../../shared/weapons.ts";
+import { ARMOR_SLOT, choicesFor, type Loadout } from "../../shared/weapons.ts";
 
-/** One random weapon per slot. */
+/** A random choice for every slot, armour included. */
 export const randomLoadout = (random: () => number = Math.random): Loadout =>
-  Array.from({ length: SLOT_COUNT }, (_, slot) => {
-    const arms = armsFor(slot);
-    return arms[Math.floor(random() * arms.length)]!;
+  Array.from({ length: ARMOR_SLOT + 1 }, (_, slot) => {
+    const choices = choicesFor(slot);
+    return choices[Math.floor(random() * choices.length)]!;
   }) as unknown as Loadout;

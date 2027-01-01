@@ -40,6 +40,7 @@ export class Game {
   private wasReloading = false;
   private wasDashing = false;
   private foeDashing = false;
+  private wasHealing = false;
   private rush = 1;
 
   constructor(private readonly room: Room<any, DuelState>, private readonly self: Player, private readonly deps: Deps) {
@@ -118,14 +119,14 @@ export class Game {
         id, ...this.positionOf(p),
         yaw: this.predict.value(p, "yaw"), pitch: this.predict.value(p, "pitch"), height: this.predict.value(p, "height"),
         forward: -p.vx * Math.sin(p.yaw) - p.vz * Math.cos(p.yaw), right: p.vx * Math.cos(p.yaw) - p.vz * Math.sin(p.yaw),
-        grounded: p.grounded, sliding: p.slideTicks > 0, dashing: p.dashTicks > 0, arm: [p.primary, p.secondary, p.melee, p.utility][p.slot] ?? DEFAULT_LOADOUT[0], alive: p.alive,
+        grounded: p.grounded, sliding: p.slideTicks > 0, dashing: p.dashTicks > 0, arm: [p.primary, p.secondary, p.melee, p.utility][p.slot] ?? DEFAULT_LOADOUT[0], armor: p.armor, alive: p.alive,
       }));
   }
 
   private heldWeapon(): HeldWeapon {
     const s = this.sim;
     return {
-      aim: s.scopeTicks / SCOPE_TICKS, arm: armOf(s), speed: Math.hypot(s.vx, s.vz), grounded: s.grounded, empty: ammoOf(s, s.slot) === 0,
+      healing: s.healing, aim: s.scopeTicks / SCOPE_TICKS, arm: armOf(s), speed: Math.hypot(s.vx, s.vz), grounded: s.grounded, empty: ammoOf(s, s.slot) === 0,
       reloading: s.reloadTicks > 0 ? 1 - s.reloadTicks / WEAPONS[armOf(s)]!.reloadTicks : 0,
     };
   }
@@ -136,6 +137,8 @@ export class Game {
     const sliding = s.slideTicks > 0;
     if (sliding && !this.wasSliding) { sound.slide(); }
     if (s.reloadTicks > 0 && !this.wasReloading) { sound.reload(); }
+    if (s.healing > 0 && !this.wasHealing) { sound.healing(); }
+    this.wasHealing = s.healing > 0;
     if (s.dashTicks > 0 && !this.wasDashing) { sound.dash(); }
     this.wasDashing = s.dashTicks > 0;
     const foe = this.foe();
@@ -150,7 +153,8 @@ export class Game {
 
   /** Immediate feedback for our own attack. Whether it hit is the server's call. */
   private onAttack(state: SimState, cmd: Command, action: Action): void {
-    const { sound, controls, view } = this.deps;
+    const { sound, controls, view, hud } = this.deps;
+    if (action.kind === "heal") { sound.healed(); hud.healed(); return; }
     view.attack(action.arm);
     if (action.kind === "grenade") { sound.throwing(); return; }
     sound.shot(action.arm);

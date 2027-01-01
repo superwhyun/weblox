@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Armor } from "../../shared/armor.ts";
 import { InkBatch } from "./InkBatch.ts";
 import { INK } from "./palette.ts";
 import { blend, capsule, carve, meshSdf, roundBox, type Sdf, type Triple } from "./sdf.ts";
@@ -79,3 +80,31 @@ export type FighterParts = ReturnType<typeof buildParts>;
 
 let shared: FighterParts | null = null;
 export const fighterParts = (): FighterParts => (shared ??= buildParts());
+
+const plate = toonMaterial("gunDark", { gloss: 30, brush: 0.08, brushScale: 6, lift: 0.2 });
+const steel = toonMaterial("steel", { gloss: 50, brush: 0.08, brushScale: 6, lift: 0.25 });
+const trim = toonMaterial("gunYellow", { gloss: 30, brush: 0.06, brushScale: 6, lift: 0.2 });
+const slab = (centre: Triple, half: Triple, radius: number, material: THREE.Material): Piece => ({
+  sdf: roundBox(centre, half, radius), centre, reach: [half[0] + 0.05, half[1] + 0.05, half[2] + 0.05], material,
+});
+
+/** Plates worn over the chest, in the space of the torso. Light armour is a dark vest, heavy armour is steel with shoulder guards. */
+function buildArmor(armor: number): THREE.Group {
+  if (armor === Armor.LIGHT) {
+    return sculpt(slab([0, 0.31, -0.02], [0.215, 0.15, 0.205], 0.06, plate), slab([0, 0.36, -0.215], [0.11, 0.03, 0.025], 0.015, trim));
+  }
+  return sculpt(
+    slab([0, 0.3, -0.02], [0.235, 0.19, 0.225], 0.07, steel), slab([0, 0.35, -0.235], [0.14, 0.085, 0.035], 0.025, plate),
+    slab([0, 0.22, -0.24], [0.17, 0.02, 0.025], 0.012, trim), slab([0, 0.02, 0], [0.225, 0.07, 0.165], 0.05, plate),
+    slab([-0.285, 0.46, 0], [0.1, 0.075, 0.135], 0.05, steel), slab([0.285, 0.46, 0], [0.1, 0.075, 0.135], 0.05, steel),
+  );
+}
+
+const suits = new Map<number, THREE.Group>();
+/** A copy of the plates for one kind of armour, or null for none. */
+export function armorPlates(armor: number): THREE.Group | null {
+  if (armor === Armor.NONE) { return null; }
+  const suit = suits.get(armor) ?? buildArmor(armor);
+  suits.set(armor, suit);
+  return suit.clone();
+}

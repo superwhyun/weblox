@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest"
 import appConfig from "../src/server/app.config.ts";
 import type { DuelRoom } from "../src/server/DuelRoom.ts";
 import { advanceMatch, startMatch } from "../src/shared/match.ts";
+import { absorbed, Armor } from "../src/shared/armor.ts";
 import { Button } from "../src/shared/buttons.ts";
 import { ROOM_NAME, WALK_SPEED } from "../src/shared/constants.ts";
 import type { PlayerInput } from "../src/shared/schema.ts";
@@ -194,6 +195,30 @@ describe("DuelRoom", () => {
     const ticks = (ctx.room as any).smokeTicks as Map<string, number>;
     for (const key of ticks.keys()) { ticks.set(key, 2); }
     await until("clear air", () => ctx.room.state.smokes.size === 0);
+  });
+
+  test("a first-aid kit gives HP back, and a hit interrupts it", async () => {
+    const ctx = await setup();
+    ctx.clients[1]!.send("loadout", [Arm.RIFLE, Arm.PISTOL, Arm.KNIFE, Arm.MEDKIT, Armor.HEAVY]);
+    await goLive(ctx);
+    send(ctx, 0, { buttons: Button.FIRE, pitch: -0.1 });
+    await until("damage through armour", () => ctx.player(1).hp === 100 - absorbed(17, Armor.HEAVY));
+    ctx.player(1).hp = 50;
+    const patient = async (ticks: number, buttons = 0) => {
+      for (let left = ticks; left > 0; left -= 6) { send(ctx, 1, { slot: Slot.UTILITY, buttons }, Math.min(6, left)); await sleep(100); }
+    };
+    await patient(18);
+    await patient(30, Button.FIRE);
+    expect(ctx.player(1).healing).toBeGreaterThan(0.1);
+    send(ctx, 0, {}, 8);
+    send(ctx, 0, { buttons: Button.FIRE, pitch: -0.1 });
+    await until("interruption", () => ctx.player(1).healing === 0);
+    expect(ctx.player(1).utilities).toBe(2);
+    const hp = ctx.player(1).hp;
+    await patient(6);
+    await patient(160, Button.FIRE);
+    await until("healed", () => ctx.player(1).hp === hp + 40);
+    expect(ctx.player(1).utilities).toBe(1);
   });
 
   test("leaving hands the match over, then the room reopens", async () => {

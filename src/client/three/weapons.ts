@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { Arm } from "../../shared/weapons.ts";
-import { hammer, katana, launcherBody, launcherLoad, rocketModel, shotgunBody, shotgunPump, smgBody, smgMagazine, smokeModel, sniperBody, sniperMagazine } from "./arsenal.ts";
+import { hammer, katana, launcherBody, launcherLoad, medkit, rocketModel, shotgunBody, shotgunPump, smgBody, smgMagazine, smokeModel, sniperBody, sniperMagazine } from "./arsenal.ts";
 import { box, Workbench } from "./workbench.ts";
 
 function rifleBody(ink: number): THREE.Group {
@@ -110,6 +110,7 @@ const BUILDERS: Record<number, (ink: number) => Parts> = {
   [Arm.SMG]: (ink) => ({ body: smgBody(ink), magazine: smgMagazine(ink) }),
   [Arm.HAMMER]: (ink) => ({ body: hammer(ink) }),
   [Arm.SMOKE]: (ink) => ({ body: smokeModel(ink) }),
+  [Arm.MEDKIT]: (ink) => ({ body: medkit(ink) }),
   [Arm.KATANA]: (ink) => ({ body: katana(ink) }),
 };
 

@@ -38,6 +38,8 @@ export class Sound {
   hurt(): void { this.tone("sawtooth", 190, 90, 0.14, 0.5); }
   reload(): void { this.tone("square", 420, 300, 0.04, 0.2); this.tone("square", 300, 520, 0.05, 0.2, 0.18); }
   step(): void { this.noise(0.05, 380, 0.16); }
+  healing(): void { this.noise(0.3, 1500, 0.3); this.noise(0.25, 900, 0.25); }
+  healed(): void { this.tone("triangle", 520, 780, 0.14, 0.5); this.tone("triangle", 780, 1170, 0.2, 0.5, 0.12); }
   dash(volume = 1): void { this.noise(0.28, 1900, 0.7 * volume); this.tone("sine", 240, 620, 0.16, 0.3 * volume); }
   slide(): void { this.noise(0.4, 700, 0.35); }
   beep(high: boolean): void { this.tone("triangle", high ? 1040 : 620, high ? 1040 : 620, high ? 0.3 : 0.1, 0.5); }

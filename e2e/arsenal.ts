@@ -2,6 +2,7 @@
 import { mkdirSync } from "node:fs";
 import { chromium, type Page } from "playwright-core";
 import { createServer } from "vite";
+import { Armor } from "../src/shared/armor.ts";
 import { Arm, WEAPONS } from "../src/shared/weapons.ts";
 
 process.env.WEBLOX_DB = ":memory:";
@@ -115,6 +116,27 @@ try {
     await a.waitForTimeout(250);
     await shoot(a, `opponent-${arm}`);
   }
+
+  for (const armor of [Armor.LIGHT, Armor.HEAVY]) {
+    await stage(Arm.RIFLE, 3);
+    room.state.players.get(idB).armor = armor;
+    await b.evaluate(() => { (window as any).__duel.controls.yaw = Math.PI * 0.8; });
+    await a.waitForTimeout(250);
+    await shoot(a, `armor-${armor}`);
+  }
+
+  await stage(Arm.MEDKIT, 9);
+  await shoot(a, "medkit-1-held");
+  room.state.players.get(idA).assign({ hp: 45, hurt: true, armor: Armor.HEAVY });
+  await a.waitForTimeout(200);
+  await a.mouse.down();
+  await a.waitForTimeout(60);
+  await a.mouse.up();
+  await a.waitForTimeout(1100);
+  await shoot(a, "medkit-2-healing");
+  await a.waitForFunction(() => { const { room } = (window as any).__duel; return room.state.players.get(room.sessionId).hp === 85; }, undefined, { timeout: 4000 });
+  check("the first-aid kit heals", true);
+  check("prediction matches the server", (await sim(a)).drift < 0.05);
 
   await stage(Arm.SMOKE, 9);
   await a.evaluate(() => { (window as any).__duel.controls.pitch = -0.35; });

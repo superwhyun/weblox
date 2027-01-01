@@ -1,3 +1,4 @@
+import { Armor, ARMORS } from "./armor.ts";
 import { TICK_RATE } from "./constants.ts";
 
 /** Places in the loadout, one per number key. Each holds one weapon of its category. */
@@ -6,7 +7,7 @@ export const SLOT_COUNT = 4;
 
 /** Index into WEAPONS. */
 export const Arm = {
-  RIFLE: 0, PISTOL: 1, KNIFE: 2, GRENADE: 3, SHOTGUN: 4, SNIPER: 5, LAUNCHER: 6, SMG: 7, HAMMER: 8, SMOKE: 9, KATANA: 10,
+  RIFLE: 0, PISTOL: 1, KNIFE: 2, GRENADE: 3, SHOTGUN: 4, SNIPER: 5, LAUNCHER: 6, SMG: 7, HAMMER: 8, SMOKE: 9, KATANA: 10, MEDKIT: 11,
 } as const;
 
 const ticks = (seconds: number): number => Math.round(seconds * TICK_RATE);
@@ -16,7 +17,7 @@ export interface WeaponSpec {
   /** What it is for, shown where weapons are chosen. */
   role: string;
   slot: number;
-  kind: "gun" | "melee" | "grenade" | "rocket";
+  kind: "gun" | "melee" | "grenade" | "rocket" | "heal";
   automatic: boolean;
   /** Per bullet, per swing, or at the centre of an explosion. */
   damage: number;
@@ -95,7 +96,16 @@ export const WEAPONS: readonly WeaponSpec[] = [
     damage: 45, headMultiplier: 1, range: 2.8, cooldownTicks: ticks(0.6), magazine: 0, reloadTicks: 0,
     spread: 0, moveSpread: 0, airSpread: 0, kick: 0,
   },
+  {
+    label: "회복 키트", role: "2.5초 동안 써서 40 회복, 2회", slot: Slot.UTILITY, pellets: 1, zoom: 1, scoped: false, kind: "heal", automatic: false,
+    damage: 0, headMultiplier: 1, range: 0, cooldownTicks: ticks(0.5), magazine: 2, reloadTicks: 0,
+    spread: 0, moveSpread: 0, airSpread: 0, kick: 0,
+  },
 ];
+
+/** The first-aid kit: one press starts it, and a hit or a weapon change stops it without using it up. */
+export const HEAL_TICKS = ticks(2.5);
+export const HEAL_AMOUNT = 40;
 
 /** Delay before a freshly drawn weapon can fire. */
 export const SWITCH_TICKS = ticks(0.2);
@@ -107,16 +117,18 @@ export const DASH_COOLDOWN_TICKS = ticks(3.5);
 /** Time to raise a scope to the eye. Until then the shot is as wild as one from the hip. */
 export const SCOPE_TICKS = ticks(0.25);
 
-/** Weapon index per slot: primary, secondary, melee, utility. */
-export type Loadout = readonly [number, number, number, number];
-export const DEFAULT_LOADOUT: Loadout = [Arm.RIFLE, Arm.PISTOL, Arm.KNIFE, Arm.GRENADE];
+/** Everything a player brings: a weapon index for each number key, then an index into ARMORS. */
+export type Loadout = readonly [primary: number, secondary: number, melee: number, utility: number, armor?: number];
+export const ARMOR_SLOT = 4;
+export const DEFAULT_LOADOUT: Loadout = [Arm.RIFLE, Arm.PISTOL, Arm.KNIFE, Arm.GRENADE, Armor.NONE];
 
-/** Weapons that fit a slot, in the order they are offered. */
+/** What fits a slot, in the order it is offered. */
+export const choicesFor = (slot: number): number[] => (slot === ARMOR_SLOT ? ARMORS.map((_, armor) => armor) : armsFor(slot));
 export const armsFor = (slot: number): number[] => WEAPONS.flatMap((w, arm) => (w.slot === slot ? [arm] : []));
 
-/** Makes a loadout out of anything. Whatever does not fit its slot becomes the standard weapon. */
+/** Makes a loadout out of anything. Whatever does not fit its slot becomes the standard choice. */
 export function cleanLoadout(value: unknown): Loadout {
   const wanted: readonly unknown[] = Array.isArray(value) ? value : [];
   return DEFAULT_LOADOUT.map((standard, slot) =>
-    armsFor(slot).find((arm) => arm === wanted[slot]) ?? standard) as unknown as Loadout;
+    choicesFor(slot).find((choice) => choice === wanted[slot]) ?? standard) as unknown as Loadout;
 }

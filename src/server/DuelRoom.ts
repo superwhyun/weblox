@@ -1,4 +1,5 @@
 import { Room, type Client, type StepContext } from "colyseus";
+import { absorbed } from "../shared/armor.ts";
 import { ARENA, ARENA_HALF_X, ARENA_HALF_Z, SPAWNS } from "../shared/arena.ts";
 import { BOT_ID, BOT_LABELS, isBotLevel, type BotLevel } from "../shared/bots.ts";
 import { ALL_BUTTONS } from "../shared/buttons.ts";
@@ -14,7 +15,7 @@ import type { ServerMessages } from "../shared/messages.ts";
 import { armedWith, freshLoadout, stepPlayer, type Action, type Command } from "../shared/player.ts";
 import { DuelState, Grenade, Player, PlayerInput, Smoke } from "../shared/schema.ts";
 import type { Vec3 } from "../shared/vec.ts";
-import { Arm, cleanLoadout, SLOT_COUNT, WEAPONS, type Loadout } from "../shared/weapons.ts";
+import { Arm, cleanLoadout, HEAL_AMOUNT, SLOT_COUNT, WEAPONS, type Loadout } from "../shared/weapons.ts";
 import { RankedSeats } from "./accounts/RankedSeats.ts";
 import { accounts } from "./accounts/store.ts";
 import { BotBrain } from "./bot/BotBrain.ts";
@@ -172,7 +173,7 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
     const [, foe] = this.opponentOf(BOT_ID);
     // It fights only during a round. In between it just stands there.
     const idle: Command = { buttons: 0, yaw: bot.yaw, pitch: 0, slot: bot.slot };
-    this.act(BOT_ID, bot, this.match.phase === "live" ? this.brain.think(bot, foe, [...this.state.smokes.values()]) : idle, dt);
+    this.act(BOT_ID, bot, this.match.phase === "live" ? this.brain.think(bot, foe, [...this.state.smokes.values()], bot.hp) : idle, dt);
   }
 
   private act(id: string, player: Player, cmd: Command, dt: number) {
@@ -184,6 +185,11 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
 
   private attack(id: string, player: Player, action: Action) {
     if (id !== BOT_ID && (action.kind === "gun" || action.kind === "rocket")) { this.brain?.hear(player); }
+    if (action.kind === "heal") {
+      player.hp = Math.min(MAX_HP, player.hp + HEAL_AMOUNT);
+      player.hurt = player.hp < MAX_HP;
+      return;
+    }
     if (action.kind === "grenade" || action.kind === "rocket") { this.launch(id, player, action.arm); return; }
     const [victimId, victim] = this.opponentOf(id);
     const pose = victim?.alive ? this.poseSeenBy(id, victim) : null;
@@ -269,8 +275,10 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
     for (const hit of hits) {
       const victim = this.state.players.get(hit.victimId);
       if (!victim?.alive) { continue; }
-      const lost = Math.min(victim.hp, hit.damage);
+      const lost = Math.min(victim.hp, absorbed(hit.damage, victim.armor));
       victim.hp -= lost;
+      victim.hurt = true;
+      victim.healing = 0;
       victim.alive = victim.hp > 0;
       if (hit.attackerId !== hit.victimId) {
         this.clients.get(hit.attackerId)?.send("hit", {

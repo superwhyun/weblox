@@ -6,6 +6,7 @@ import type { Frame, GameView, Impact } from "../view.ts";
 import { createArena } from "./arenaLook.ts";
 import { Arm } from "../../shared/weapons.ts";
 import { Avatar } from "./Avatar.ts";
+import { armorPlates, fighterParts, NECK } from "./fighterParts.ts";
 import { Effects } from "./effects.ts";
 import { addSun } from "./light.ts";
 import { createScenery } from "./scenery.ts";
@@ -97,11 +98,24 @@ export class ThreeView implements GameView {
     this.effects.chips(at, "#8d94a6", 3, 3);
   }
 
+  armorPicture(armor: number): string {
+    const parts = fighterParts();
+    const head = parts.head.clone();
+    head.position.y = NECK;
+    const bust = new THREE.Group().add(parts.body.clone(), head);
+    const plates = armorPlates(armor);
+    if (plates) { bust.add(plates); }
+    // Turned so that the chest faces the viewer at an angle.
+    bust.rotation.y = -Math.PI * 0.34;
+    return this.portrait(new THREE.Group().add(bust));
+  }
+
+  picture(arm: number): string { return this.portrait(createWeapon(arm, PICTURE.ink).root); }
+
   /** Drawn on the game's own canvas between two frames, and copied before anyone sees it. */
-  picture(arm: number): string {
-    const { width, height, smallest, ink, background } = PICTURE;
+  private portrait(root: THREE.Object3D): string {
+    const { width, height, smallest, background } = PICTURE;
     const scene = new THREE.Scene();
-    const { root } = createWeapon(arm, ink);
     // Lit from the viewer's side, because the sun of the map would leave this side in shadow.
     const lamp = new THREE.DirectionalLight("#ffffff", 3);
     lamp.position.set(2, 2.2, -0.6);

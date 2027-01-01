@@ -1,8 +1,9 @@
 import { MAX_HP } from "../shared/constants.ts";
 import { ammoOf, isScoped, loadoutOf, type SimState } from "../shared/player.ts";
 import type { DuelState, Player } from "../shared/schema.ts";
+import { ARMORS, Armor } from "../shared/armor.ts";
 import { TICK_RATE } from "../shared/constants.ts";
-import { Arm, DEFAULT_LOADOUT, Slot, WEAPONS } from "../shared/weapons.ts";
+import { Arm, HEAL_TICKS, Slot, SLOT_COUNT, WEAPONS } from "../shared/weapons.ts";
 
 /** Screen distance per radian near the centre, as a share of the window height, for the normal field of view. */
 const PIXELS_PER_RADIAN = 0.55;
@@ -32,11 +33,18 @@ function bannerFor(state: DuelState, me: Player, foe: Player | undefined): [stri
 export class Hud {
   private readonly slots: HTMLLIElement[];
   private readonly scope = document.createElement("div");
+  private readonly healBar = document.createElement("div");
+  private readonly armor = document.createElement("small");
 
   constructor() {
     this.scope.hidden = true;
     byId("hud").prepend(this.scope);
-    this.slots = DEFAULT_LOADOUT.map(() => {
+    this.healBar.className = "heal-bar";
+    this.healBar.append(document.createElement("i"));
+    byId("hud").append(this.healBar);
+    this.armor.className = "armor";
+    byId("hp").parentElement!.append(this.armor);
+    this.slots = Array.from({ length: SLOT_COUNT }, () => {
       const li = document.createElement("li");
       byId("slots").append(li);
       return li;
@@ -57,18 +65,24 @@ export class Hud {
     byId("hp-bar").style.transform = `scaleX(${me.hp / MAX_HP})`;
     byId("hp").parentElement!.classList.toggle("low", me.hp <= 30);
 
+    this.armor.hidden = sim.armor === Armor.NONE;
+    setText(this.armor, `${ARMORS[sim.armor]?.label ?? ""} 방어구`);
+
     const arms = loadoutOf(sim);
     const weapon = WEAPONS[arms[sim.slot]!]!;
     const counted = weapon.kind !== "melee";
     const dashes = arms[sim.slot] === Arm.KATANA;
     const uncounted = !dashes ? "∞" : sim.dashCooldown > 0 ? (sim.dashCooldown / TICK_RATE).toFixed(1) : "돌진";
-    setText(byId("ammo"), sim.reloadTicks > 0 ? "장전" : counted ? String(ammoOf(sim, sim.slot)) : uncounted);
+    setText(byId("ammo"), sim.healing > 0 ? ((1 - sim.healing) * HEAL_TICKS / TICK_RATE).toFixed(1) : sim.reloadTicks > 0 ? "장전" : counted ? String(ammoOf(sim, sim.slot)) : uncounted);
     setText(byId("ammo-max"), counted ? `/ ${weapon.magazine}` : dashes ? "우클릭" : "");
     this.slots.forEach((li, i) => {
       setText(li, `${i + 1} ${WEAPONS[arms[i]!]!.label}`);
       li.classList.toggle("on", i === sim.slot);
       li.classList.toggle("out", i === Slot.UTILITY && sim.utilities === 0);
     });
+
+    this.healBar.hidden = sim.healing === 0;
+    (this.healBar.firstChild as HTMLElement).style.transform = `scaleX(${sim.healing})`;
 
     const speed = Math.hypot(sim.vx, sim.vz);
     const gap = weapon.kind === "gun" ? 4 + (sim.grounded ? Math.min(speed, 7) * 0.9 : 14) : 3;
@@ -94,6 +108,11 @@ export class Hud {
     const mark = byId("hitmark");
     mark.className = `hitmark${killed ? " kill" : head ? " head" : ""}`;
     flash(mark, killed ? 500 : 220);
+  }
+
+  /** Our own first-aid kit has done its work. */
+  healed(): void {
+    byId("hp").animate([{ color: "#86e06a", transform: "scale(1.25)" }, { color: "#ffffff", transform: "none" }], { duration: 600, easing: "ease-out" });
   }
 
   /** `angle` is measured clockwise from straight ahead, in radians. */

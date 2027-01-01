@@ -27,6 +27,8 @@ export interface PlayerPose extends Vec3 {
   dashing: boolean;
   /** Index into WEAPONS. */
   arm: number;
+  /** Index into ARMORS. */
+  armor: number;
   alive: boolean;
 }
 
@@ -37,6 +39,8 @@ export interface HeldWeapon {
   /** Reload progress from 0 to 1, or 0 when not reloading. */
   reloading: number;
   empty: boolean;
+  /** Progress of a first-aid kit from 0 to 1, or 0 when none is in use. */
+  healing: number;
   /** How far the sight is raised to the eye, from 0 to 1. */
   aim: number;
 }
@@ -71,4 +75,6 @@ export interface GameView {
   explosion(at: Vec3, radius: number): void;
   /** Side view of a weapon for the menu, as an image address. */
   picture(arm: number): string;
+  /** The same for a suit of armour, worn by a fighter. */
+  armorPicture(armor: number): string;
 }
