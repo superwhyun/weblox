@@ -30,6 +30,14 @@ async function join(page: Page, url: string, name: string): Promise<void> {
   await page.click("#join");
   await page.waitForSelector("#resume", { state: "visible" });
 }
+async function signUp(page: Page, url: string, id: string, name: string): Promise<void> {
+  await page.goto(url);
+  await page.fill("#name", name);
+  await page.fill("#account-id", id);
+  await page.fill("#account-password", crypto.randomUUID());
+  await page.click('.account button:has-text("회원가입")');
+  await page.waitForSelector(".account-who");
+}
 const waitPhase = (page: Page, want: string) =>
   page.waitForFunction((w) => (window as any).__duel.room.state.phase === w, want, { timeout: 15_000 });
 const leave = (page: Page) => page.evaluate(() => (window as any).__duel.room.leave());
@@ -39,8 +47,10 @@ try {
   await a.goto(BASE);
   await a.waitForSelector(".rank-empty");
   await a.screenshot({ path: `${SHOTS}ranking-1-empty.png` });
+  await signUp(a, BASE, "chulsoo", "철수");
   await join(a, BASE, "철수");
   const link = await a.inputValue("#link");
+  await signUp(b, BASE, "younghee", "영희");
   await join(b, link, "<b>영희</b>");
   await waitPhase(a, "live");
   await leave(b);

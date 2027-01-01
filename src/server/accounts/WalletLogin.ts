@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { getAddress, isAddress, isHex, recoverMessageAddress } from "viem";
 import { createSiweMessage } from "viem/siwe";
-import type { ChallengeResponse } from "../../shared/rewards.ts";
+import type { ChallengeResponse } from "../../shared/login.ts";
 
 const VALID_MS = 5 * 60_000;
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);

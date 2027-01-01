@@ -1,35 +1,20 @@
 import express, { type Router } from "express";
-import { RANKING_PATH, SIGN_IN_PATH, type RankingResponse, type SignInResponse } from "../../shared/accounts.ts";
+import { ACCOUNT_PATH, RANKING_PATH, type AccountResponse, type RankingResponse } from "../../shared/accounts.ts";
 import { cleanName } from "../names.ts";
 import type { AccountStore } from "./AccountStore.ts";
 import { onError, tokenOf } from "./http.ts";
-import { RateLimit } from "./RateLimit.ts";
 
 const TOP_COUNT = 10;
-const WINDOW_MS = 10 * 60_000;
-const NEW_ACCOUNTS_PER_WINDOW = 30;
-const TOO_MANY_REQUESTS = 429;
 
-export function accountApi(store: AccountStore, newAccountLimit = NEW_ACCOUNTS_PER_WINDOW): Router {
+export function accountApi(store: AccountStore): Router {
   const router = express.Router();
-  const newAccounts = new RateLimit(newAccountLimit, WINDOW_MS);
 
-  /** Signs in with the key in the header and updates the nickname. Without a known key, makes an account. */
-  router.post(SIGN_IN_PATH, express.json({ limit: "1kb" }), (req, res) => {
+  /** Called before every game. Updates the member's nickname. Guests just play under the name they typed. */
+  router.post(ACCOUNT_PATH, express.json({ limit: "1kb" }), (req, res) => {
+    const me = store.findByToken(tokenOf(req));
     const name = cleanName(req.body?.name);
-    const token = tokenOf(req);
-    const known = store.findByToken(token);
-    if (known) {
-      const account = known.name === name ? known : store.rename(known.id, name);
-      res.json({ token, account: store.summarize(account) } satisfies SignInResponse);
-      return;
-    }
-    if (!newAccounts.allow(req.ip ?? "")) {
-      res.status(TOO_MANY_REQUESTS).json({ error: "too many new accounts" });
-      return;
-    }
-    const made = store.create(name);
-    res.json({ token: made.token, account: store.summarize(made.account) } satisfies SignInResponse);
+    const account = me && (me.name === name ? me : store.rename(me.id, name));
+    res.json({ account: account && store.summarize(account) } satisfies AccountResponse);
   });
 
   router.get(RANKING_PATH, (req, res) => {

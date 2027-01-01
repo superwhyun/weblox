@@ -86,71 +86,130 @@ const waitPhase = (page: Page, phase: string) =>
 try {
   const [a, b] = [await open(true), await open(false)];
   await b.goto(BASE);
-  await waitText(b, ".wallet", "월렛을 찾지 못했다");
+  await waitText(b, ".account", "월렛을 찾지 못했다");
   await b.screenshot({ path: `${SHOTS}wallet-1-none.png` });
 
-  // A nickname account first, so that the wallet has something to join.
-  await a.goto(BASE);
-  await enter(a, BASE, "철수");
-  await a.click("#leave");
-  await a.waitForSelector("#join-form", { state: "visible" });
-  const tag = (await text(a, ".rank-me"))!.match(/#\w{4}/)![0];
-  refuse = true;
-  await a.click(".wallet button");
-  await waitText(a, ".wallet-problem", "취소");
-  check("a refusal in the wallet is explained", true);
-  await a.screenshot({ path: `${SHOTS}wallet-2-refused.png` });
-  refuse = false;
-  await a.click(".wallet button");
-  await a.waitForSelector(".wallet-who");
-  await waitText(a, ".rank-me", tag);
-  check("the wallet joined the nickname account", (await text(a, ".rank-me"))!.includes(tag), tag);
+  const winRound = (id: string, seat: string, rounds: [number, number]) => {
+    const room = matchMaker.getLocalRoomById(id) as any;
+    const mine = room.state.players.get(seat).team;
+    room.match = { ...room.match, scores: mine === 0 ? rounds : [rounds[1], rounds[0]] };
+    return room;
+  };
+  const beatBot = async (want: string) => {
+    await a.click("#solo button:nth-of-type(3)");
+    await waitPhase(a, "live");
+    const seat = await a.evaluate(() => (window as any).__duel.room.sessionId as string);
+    winRound(await duelOf(a), seat, [4, 0]).state.players.get("bot").hp = 0;
+    await waitText(a, ".rank-points", want);
+  };
+  const goHome = async () => {
+    await a.evaluate(() => document.exitPointerLock());
+    await a.click("#leave");
+    await a.waitForSelector("#join-form", { state: "visible" });
+  };
+  const WALLET_BUTTON = '.account button:has-text("MetaMask")';
 
-  await enter(a, BASE, "철수");
-  await enter(b, await a.inputValue("#link"), "영희");
-  await waitPhase(a, "live");
-  const room = matchMaker.getLocalRoomById(await duelOf(a)) as any;
-  room.match = { ...room.match, scores: [3, 1] };
+  const PASSWORD = crypto.randomUUID();
+  const credentials = async (page: Page, id: string, password: string) => {
+    await page.fill("#account-id", id);
+    await page.fill("#account-password", password);
+  };
+  await a.goto(BASE);
+  await a.fill("#name", "철수");
+  await a.click(WALLET_BUTTON);
+  await waitText(a, ".account-problem", "연결되지 않은 월렛");
+  check("a wallet alone does not make an account", (await text(a, ".rank-me"))!.includes("게스트"));
+    await a.screenshot({ path: `${SHOTS}wallet-2-new.png` });
+  await credentials(a, "Chulsoo", PASSWORD);
+  await a.click('.account button:has-text("회원가입")');
+  await waitText(a, ".account-who", "chulsoo");
+  await waitText(a, ".rank-me", "철수");
+  const tag = (await text(a, ".rank-me"))!.match(/#\w{4}/)![0];
+  check("signing up makes a member", true, tag);
+  await beatBot("월렛을 연결하면");
+  check("without a wallet there is no reward", true);
+  await goHome();
+  check("the notice about the coin comes before the connect button", await a.evaluate(() => {
+    const notice = document.querySelector(".account-notice")!;
+    const connect = [...document.querySelectorAll(".account button")].find((x) => x.textContent!.includes("연결"))!;
+    return notice.textContent!.includes("테스트넷") && Boolean(notice.compareDocumentPosition(connect) & Node.DOCUMENT_POSITION_FOLLOWING);
+  }));
+  refuse = true;
+  await a.click(WALLET_BUTTON);
+  await waitText(a, ".account-problem", "취소");
+  check("a refusal in the wallet is explained", true);
+  await a.screenshot({ path: `${SHOTS}wallet-2-id.png` });
+  refuse = false;
+  await a.click(WALLET_BUTTON);
+  await a.waitForSelector(".account-wallet");
+  check("the wallet joined the account, and the earlier win is not paid", (await text(a, ".reward-list")) === "");
+
+  await beatBot("보상 1 CGC를 보내는 중");
+  await a.screenshot({ path: `${SHOTS}wallet-6-bot.png` });
+  await goHome();
+  const meet = async () => {
+    await enter(a, BASE, "철수");
+    await enter(b, await a.inputValue("#link"), "영희");
+    await waitPhase(a, "live");
+  };
+  await meet();
   await b.evaluate(() => (window as any).__duel.room.leave());
-  await waitText(a, ".rank-points", "보상 1 CGC");
+  await waitText(a, ".rank-points", "게스트가 있어");
+  check("a win against a guest counts for nothing", (await text(a, ".reward-list"))!.split("CGC").length === 2);
+  await goHome();
+  await b.goto(BASE);
+  await b.fill("#name", "영희");
+  await credentials(b, "영희", PASSWORD);
+  await b.click('.account button:has-text("회원가입")');
+  await waitText(b, ".account-who", "영희");
+  await meet();
+  winRound(await duelOf(a), await a.evaluate(() => (window as any).__duel.room.sessionId as string), [3, 1]);
+  await b.evaluate(() => (window as any).__duel.room.leave());
+  await waitText(a, ".rank-points", "보상 1 CGC를 보내는 중");
   await a.evaluate(() => { document.getElementById("menu")!.hidden = true; });
   await a.screenshot({ path: `${SHOTS}wallet-3-won.png` });
   await a.evaluate(() => { document.getElementById("menu")!.hidden = false; });
-  await waitText(a, ".wallet-list", "1 CGC");
-  await waitText(a, ".wallet-list", "지급 완료", 90_000);
-  check("the winner was paid", true);
+  await goHome();
+  await a.waitForFunction(() => document.querySelectorAll(".reward-list .is-paid").length === 2, undefined, { timeout: 90_000 });
+  check("the win against the computer and the one against a person were paid", true);
   if (!isReal) {
-    check("one payment, to the wallet that signed", asked.length === 1 && asked[0]!.recipient === account.address.toLowerCase() && asked[0]!.amount === "1.000000", asked);
+    check("two payments, to the wallet that signed", asked.length === 2 && asked.every((r) => r.recipient === account.address.toLowerCase() && r.amount === "1.000000"), asked);
   } else { console.log(`wallet ${account.address}`); }
   await a.goto(BASE);
-  await a.waitForSelector(".wallet-who");
+  await a.waitForSelector(".account-wallet");
   await a.screenshot({ path: `${SHOTS}wallet-4-paid.png` });
   for (const width of [320, 768, 1920]) {
     await a.setViewportSize({ width, height: 900 });
     const overflow = await a.evaluate(() => { const m = document.getElementById("menu")!; return m.scrollWidth - m.clientWidth; });
     check(`no sideways overflow at ${width}px`, overflow <= 0, overflow);
-    await a.locator(".wallet").scrollIntoViewIfNeeded();
+    await a.locator(".account").scrollIntoViewIfNeeded();
     await a.screenshot({ path: `${SHOTS}wallet-5-${width}.png` });
   }
-  await a.setViewportSize({ width: 1280, height: 900 });
-  await a.click("#solo button:nth-of-type(3)");
-  await waitPhase(a, "live");
-  const botRoom = matchMaker.getLocalRoomById(await duelOf(a)) as any;
-  botRoom.match = { ...botRoom.match, scores: botRoom.state.players.get("bot").team === 0 ? [0, 4] : [4, 0] };
-  botRoom.state.players.get("bot").hp = 0;
-  await waitText(a, ".rank-points", "보상 1 CGC");
-  await a.screenshot({ path: `${SHOTS}wallet-6-bot.png` });
-  check("beating the hard computer opponent earns a reward", true);
-  await a.evaluate(() => document.exitPointerLock());
-  await a.click("#leave");
-  await a.waitForSelector("#join-form", { state: "visible" });
-  check("and changes no points", (await text(a, ".rank-me"))!.includes("1016점 · 1위 · 1승 0패"), await text(a, ".rank-me"));
-  await a.click(".wallet button");
-  await waitText(a, ".wallet", "MetaMask 로그인");
+  await a.click('.account button:has-text("로그아웃")');
+  await waitText(a, ".account", "MetaMask 로그인");
   check("signing out closes the account", !(await text(a, ".rank-me"))!.includes(tag));
-  await a.click(".wallet button");
-  await waitText(a, ".rank-me", tag);
-  check("signing in again brings back the account and its points", (await text(a, ".rank-me"))!.includes("1016점"), await text(a, ".rank-me"));
+
+  const elsewhere = await open(true);
+  await elsewhere.goto(BASE);
+  await elsewhere.click(WALLET_BUTTON);
+  await waitText(elsewhere, ".rank-me", tag);
+  check("in another browser the wallet alone opens the account with its points", (await text(elsewhere, ".rank-me"))!.includes("1016점 · 1위 · 1승 0패"), await text(elsewhere, ".rank-me"));
+  check("and its name", (await elsewhere.inputValue("#name")) === "철수");
+
+  await b.goto(BASE);
+  await b.click('.account button:has-text("로그아웃")');
+  await b.waitForSelector("#account-id");
+  await credentials(b, "chulsoo", crypto.randomUUID());
+  await b.click('.account button[type="submit"]');
+  await waitText(b, ".account-problem", "맞지 않는다");
+  await credentials(b, "chulsoo", PASSWORD);
+  await b.click('.account button[type="submit"]');
+  await waitText(b, ".rank-me", tag);
+  check("the ID and the password open it too", true);
+  await b.screenshot({ path: `${SHOTS}wallet-7-password.png` });
+  await b.click('.account button:has-text("로그아웃")');
+  await waitText(b, ".rank-me", "게스트");
+  check("signing out makes a guest again", true);
 } catch (error) {
   check(`stopped: ${error}`, false);
 } finally {

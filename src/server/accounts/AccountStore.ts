@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { AccountSummary, RankRow } from "../../shared/accounts.ts";
 import type { RewardNote } from "../../shared/rewards.ts";
 import { BOT_REWARD_SCHEMA, REWARD_SCHEMA, RewardLedger } from "../rewards/RewardLedger.ts";
+import { Passwords, PASSWORD_SCHEMA } from "./Passwords.ts";
 import { eloGain, START_RATING } from "./elo.ts";
 
 export interface Account {
@@ -23,6 +24,9 @@ export interface RankedResult {
   loserScore: number;
   forfeit: boolean;
 }
+
+/** A wallet only joins a member who is signed in and has no wallet yet. */
+export type WalletRefusal = "noAccount" | "otherWallet";
 
 /** A key stored in the browser. Another way to sign in, such as Google, becomes another provider. */
 const DEVICE = "device";
@@ -61,7 +65,9 @@ const WALLET_SCHEMA = `
   ${REWARD_SCHEMA}
 `;
 /** Each step brings the database from the version before it to the next. Only ever add to the end. */
-const MIGRATIONS = [FIRST_SCHEMA, WALLET_SCHEMA, BOT_REWARD_SCHEMA];
+const MIGRATIONS = [FIRST_SCHEMA, WALLET_SCHEMA, BOT_REWARD_SCHEMA, PASSWORD_SCHEMA];
+/** Leaves out accounts from before there were IDs. */
+const IS_MEMBER = "EXISTS (SELECT 1 FROM passwords p WHERE p.account_id = a.id)";
 const COLUMNS = "a.id, a.tag, a.name, a.rating, a.wins, a.losses";
 
 /** Only the hash is stored, so a leaked database does not let anyone sign in. */
@@ -69,6 +75,7 @@ const hash = (token: string): string => createHash("sha256").update(token).diges
 
 export class AccountStore {
   readonly rewards: RewardLedger;
+  readonly passwords: Passwords;
   private readonly db: DatabaseSync;
 
   /** Without `rewardsOn`, wins are recorded but nobody is promised any coins. */
@@ -77,36 +84,45 @@ export class AccountStore {
     this.db = new DatabaseSync(path);
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 2000; PRAGMA foreign_keys = ON;");
     this.migrate();
+    this.passwords = new Passwords(this.db);
     this.rewards = new RewardLedger(this.db);
   }
 
   close(): void { this.db.close(); }
 
-  /** Makes an account and the secret key that opens it. The key cannot be read back later. */
-  create(name: string): { token: string; account: Account } {
-    return this.transaction(() => {
-      const id = this.insert(name);
-      return { token: this.addKey(id), account: this.require(id) };
-    });
-  }
-
   findByToken(token: unknown): Account | null {
     return typeof token === "string" && token !== "" ? this.findBy(DEVICE, hash(token)) : null;
   }
 
+  /** Makes a member and the secret key that keeps them signed in. Null when the ID is taken. */
+  signUp(loginId: string, passwordHash: string, name: string): { token: string; account: Account } | null {
+    if (this.passwords.find(loginId)) { return null; }
+    return this.transaction(() => {
+      const id = this.insert(name);
+      this.passwords.add(id, loginId, passwordHash);
+      return { token: this.addKey(id), account: this.require(id) };
+    });
+  }
+
   /**
    * Opens the account of a wallet whose owner has just proved it is theirs. A new wallet joins the account
-   * that `token` opens, which keeps its points, unless that one already has another wallet.
+   * that `token` opens, which starts to earn rewards. It never makes an account.
    */
-  openWallet(wallet: string, token: string, name: string): { token: string; account: Account } {
+  openWallet(wallet: string, token: string): { token: string; account: Account } | WalletRefusal {
     return this.transaction(() => {
       const current = this.findByToken(token);
       const owner = this.findBy(WALLET, wallet);
-      const canJoin = current !== null && this.walletOf(current.id) === null;
-      const id = owner?.id ?? (canJoin ? current.id : this.insert(name));
-      if (!owner) { this.addIdentity(WALLET, wallet, id); }
-      return { token: current?.id === id ? token : this.addKey(id), account: this.require(id) };
+      if (owner) { return this.open(owner.id, token); }
+      if (!current) { return "noAccount"; }
+      if (this.walletOf(current.id) !== null) { return "otherWallet"; }
+      this.addIdentity(WALLET, wallet, current.id);
+      return { token, account: current };
     });
+  }
+
+  /** For someone who has proved that the account is theirs. Keeps the key they already have, if it fits. */
+  open(id: number, token: string): { token: string; account: Account } {
+    return { token: this.findByToken(token)?.id === id ? token : this.addKey(id), account: this.require(id) };
   }
 
   walletOf(id: number): string | null {
@@ -122,6 +138,10 @@ export class AccountStore {
   rename(id: number, name: string): Account {
     this.db.prepare("UPDATE accounts SET name = ? WHERE id = ?").run(name, id);
     return this.require(id);
+  }
+
+  revokeOthers(id: number, token: string): void {
+    this.db.prepare("DELETE FROM identities WHERE provider = ? AND account_id = ? AND subject <> ?").run(DEVICE, id, hash(token));
   }
 
   /** Saves the match, moves the points, and notes what the winner has earned. Returns both accounts as they are afterwards. */
@@ -153,7 +173,7 @@ export class AccountStore {
   top(limit: number, myId: number | null): RankRow[] {
     const rows = this.db.prepare(`
       SELECT ${COLUMNS}, RANK() OVER (ORDER BY a.rating DESC) AS rank FROM accounts a
-      WHERE a.wins + a.losses > 0 ORDER BY a.rating DESC, a.wins DESC, a.id LIMIT ?`)
+      WHERE a.wins + a.losses > 0 AND ${IS_MEMBER} ORDER BY a.rating DESC, a.wins DESC, a.id LIMIT ?`)
       .all(limit) as unknown as (Account & { rank: number })[];
     return rows.map(({ id, ...row }) => ({ ...row, isMe: id === myId }));
   }
@@ -161,7 +181,7 @@ export class AccountStore {
   summarize({ id, ...account }: Account): AccountSummary {
     if (account.wins + account.losses === 0) { return { ...account, rank: null }; }
     const { above } = this.db
-      .prepare("SELECT COUNT(*) AS above FROM accounts WHERE rating > ? AND wins + losses > 0")
+      .prepare(`SELECT COUNT(*) AS above FROM accounts a WHERE a.rating > ? AND a.wins + a.losses > 0 AND ${IS_MEMBER}`)
       .get(account.rating) as { above: number };
     return { ...account, rank: above + 1 };
   }

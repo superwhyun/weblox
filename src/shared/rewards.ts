@@ -1,6 +1,6 @@
 import type { BotLevel } from "./bots.ts";
 
-/** Coins paid to winners who signed in with a wallet. The server decides; the client only explains. */
+/** Coins paid to winners whose account has a wallet. The server decides; the client only explains. */
 export const MICROS = 1_000_000;
 
 export const REWARD_RULES = {
@@ -23,13 +23,6 @@ export type NoRewardReason = "noWallet" | "tooShort" | "sameOpponent" | "dailyLi
 export type RewardNote = { micros: number } | { reason: NoRewardReason };
 
 export interface RewardRow { micros: number; status: RewardStatus; at: number; }
-export interface WalletResponse { rewardsOn: boolean; address: string | null; rewards: RewardRow[]; }
-export interface ChallengeResponse { nonce: string; message: string; }
-
-export const WALLET_PATH = "/api/wallet";
-export const WALLET_CHALLENGE_PATH = "/api/wallet/challenge";
-export const WALLET_LOGIN_PATH = "/api/wallet/login";
-export const WALLET_LOGOUT_PATH = "/api/wallet/logout";
 
 /** 1500000 becomes "1.5". */
 export const coins = (micros: number): string => String(micros / MICROS);

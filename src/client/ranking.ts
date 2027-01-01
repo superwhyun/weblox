@@ -7,11 +7,11 @@ import type { DuelConnection } from "./session.ts";
 
 const UNRANKED: Record<UnrankedReason, string> = {
   sameAccount: "같은 계정끼리의 경기라 순위에 반영하지 않았다",
-  guest: "계정이 없는 사람이 있어 순위에 반영하지 않았다",
+  guest: "게스트가 있어 전적과 보상에 반영하지 않았다",
   error: "서버 오류로 전적을 저장하지 못했다",
 };
 const NO_REWARD: Record<NoRewardReason, string> = {
-  noWallet: "월렛으로 로그인하면 다음 승리부터 보상을 받는다",
+  noWallet: "계정에 월렛을 연결하면 다음 승리부터 보상을 받는다",
   tooShort: "상대가 일찍 나가 보상은 없다",
   sameOpponent: "이 상대에게 받을 오늘 보상은 이미 받았다",
   dailyLimit: "오늘 받을 수 있는 보상을 모두 받았다",
@@ -41,7 +41,7 @@ function rowFor(row: RankRow): HTMLElement {
 }
 
 function describeMe(me: AccountSummary | null): string {
-  if (!me) { return "이름을 정하고 시작하면 이 브라우저에 계정이 저장된다."; }
+  if (!me) { return "게스트는 전적이 쌓이지 않는다. 로그인하면 순위에 오른다."; }
   const record = me.rank === null ? "아직 전적 없음" : `${me.rank}위 · ${recordOf(me)}`;
   return `${me.name} #${me.tag} · ${me.rating}점 · ${record}`;
 }
@@ -58,7 +58,7 @@ export class RankingPanel {
     const title = make("h2", "", "순위");
     title.id = "ranking-title";
     panel.setAttribute("aria-labelledby", title.id);
-    panel.append(title, this.me, this.list, make("p", "rank-note", "2인 대전만 반영한다. 경기 중에 나가면 패배로 기록한다."));
+    panel.append(title, this.me, this.list, make("p", "rank-note", "회원끼리 한 2인 대전만 반영한다. 경기 중에 나가면 패배로 기록한다."));
     menu.append(panel);
     this.points.hidden = true;
     this.points.setAttribute("role", "status");

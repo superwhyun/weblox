@@ -1,0 +1,19 @@
+.account { margin: 1.4rem 0 0; padding-top: 0.9rem; border-top: 2px solid rgb(23 20 31 / 0.18); word-break: keep-all; }
+.account h2 { margin: 0; font: 400 1.35rem / 1 var(--display); }
+.account p { margin: 0.5rem 0 0; font-size: 0.85rem; }
+.account a { color: inherit; font-weight: 700; }
+.account .account-who { font-weight: 700; font-variant-numeric: tabular-nums; }
+.account .account-hint { font-size: 0.78rem; color: var(--ink-soft); }
+.account .account-problem { font-weight: 700; color: var(--danger); }
+.account-problem:empty { display: none; }
+.reward-list { margin: 0.5rem 0 0; padding: 0; list-style: none; font-size: 0.85rem; }
+.reward-list:empty { display: none; }
+.reward-list li { display: grid; grid-template-columns: 1fr auto 4.6rem; align-items: baseline; gap: 0.6rem; padding: 0.3rem 0; border-bottom: 2px solid rgb(23 20 31 / 0.14); }
+.reward-list b { font: 400 1.05rem var(--display); }
+.reward-state { text-align: right; font-weight: 700; color: var(--ink-soft); }
+.is-paid .reward-state { color: #16752a; }
+.is-failed .reward-state { color: var(--danger); }
+.rank-points small { display: block; font-size: 1rem; }
+.account-row { display: flex; gap: 0.5rem; }
+.account summary { margin-top: 0.9rem; font-size: 0.85rem; font-weight: 700; cursor: pointer; }
+.account .account-notice { padding: 0.5rem 0.7rem; font-weight: 700; background: var(--sun-light); border: 2px solid var(--ink); border-radius: 5px 10px 6px 11px; }

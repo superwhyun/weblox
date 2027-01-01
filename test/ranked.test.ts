@@ -1,11 +1,7 @@
 import { ColyseusTestServer } from "@colyseus/testing";
 import type { Room as SdkRoom } from "@colyseus/sdk";
-import express from "express";
-import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import type { RankingResponse, SignInResponse } from "../src/shared/accounts.ts";
-import { AccountStore } from "../src/server/accounts/AccountStore.ts";
-import { accountApi } from "../src/server/accounts/api.ts";
 import { accounts } from "../src/server/accounts/store.ts";
 import appConfig from "../src/server/app.config.ts";
 import type { DuelRoom } from "../src/server/DuelRoom.ts";
@@ -26,11 +22,12 @@ async function until(what: string, check: () => boolean, ms = 5000) {
   const end = Date.now() + ms;
   while (!check()) { if (Date.now() > end) { throw new Error(`timed out: ${what}`); } await new Promise((r) => setTimeout(r, 10)); }
 }
-const post = (base: string, body: string, token?: string) => fetch(`${base}/api/account`, {
-  method: "POST", body, headers: { "Content-Type": "application/json", ...(token && { Authorization: `Bearer ${token}` }) },
-});
-const signIn = async (name: string, token?: string): Promise<SignInResponse> =>
-  (await post(BASE, JSON.stringify({ name }), token)).json() as Promise<SignInResponse>;
+let members = 0;
+/** Signs up a member. */
+const signIn = (name: string): SignInResponse => {
+  const { token, account } = accounts.signUp(`member${++members}`, "hash", name)!;
+  return { token, account: accounts.summarize(account) };
+};
 const recordOf = (token: string) => { const { rating, wins, losses } = accounts.findByToken(token)!; return [rating, wins, losses]; };
 
 async function duel(tokenA?: string, tokenB?: string) {
@@ -57,32 +54,20 @@ async function finish(d: Awaited<ReturnType<typeof duel>>) {
 }
 
 describe("account API", () => {
-  test("makes an account, recognises it, and renames it", async () => {
-    const made = await signIn("  철수  ");
-    expect(made.account).toMatchObject({ name: "철수", rating: 1000, rank: null });
-    const again = await signIn("영희", made.token);
-    expect(again.token).toBe(made.token);
-    expect(again.account).toMatchObject({ name: "영희", tag: made.account.tag });
+  const post = (body: string, token = "") => fetch(`${BASE}/api/account`, {
+    method: "POST", body, headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
   });
-  test("an unknown key gets a new account", async () => {
-    expect((await signIn("철수", "made-up")).token).not.toBe("made-up");
+  test("renames a member, and makes nothing for a guest", async () => {
+    const { token, account } = signIn("철수");
+    expect(await (await post('{"name":"  영희 "}', token)).json()).toMatchObject({ account: { name: "영희", tag: account.tag } });
+    for (const guest of ["", "made-up"]) { expect(await (await post('{"name":"x"}', guest)).json()).toEqual({ account: null }); }
   });
-  test("broken requests get a 400", async () => { expect((await post(BASE, "{nope")).status).toBe(400); });
-  test("limits how many accounts one address makes", async () => {
-    const server = express().use(accountApi(new AccountStore(":memory:"), 1)).listen(0);
-    try {
-      const base = `http://localhost:${(server.address() as AddressInfo).port}`;
-      const first = await post(base, "{}");
-      const { token } = await first.json() as SignInResponse;
-      expect((await post(base, "{}")).status).toBe(429);
-      expect((await post(base, "{}", token)).status).toBe(200);
-    } finally { server.close(); }
-  });
+  test("broken requests get a 400", async () => { expect((await post("{nope")).status).toBe(400); });
 });
 
 describe("ranked matches", () => {
   test("a finished match moves points once and shows up in the ranking", async () => {
-    const [a, b] = [await signIn("이긴이"), await signIn("진이")];
+    const [a, b] = [signIn("이긴이"), signIn("진이")];
     const d = await duel(a.token, b.token);
     expect([...d.room.state.players.values()].map((p) => p.name)).toEqual(["이긴이", "진이"]);
     await finish(d);
@@ -97,7 +82,7 @@ describe("ranked matches", () => {
   });
 
   test("a rematch counts as another match", async () => {
-    const [a, b] = [await signIn("A"), await signIn("B")];
+    const [a, b] = [signIn("A"), signIn("B")];
     const d = await duel(a.token, b.token);
     await finish(d);
     d.set({ ticksLeft: 1 });
@@ -110,7 +95,7 @@ describe("ranked matches", () => {
   });
 
   test("leaving a fight is a loss", async () => {
-    const [a, b] = [await signIn("A"), await signIn("B")];
+    const [a, b] = [signIn("A"), signIn("B")];
     const d = await duel(a.token, b.token);
     await d.goLive();
     await d.clients[0]!.leave();
@@ -119,7 +104,7 @@ describe("ranked matches", () => {
   });
 
   test("leaving before the first round, or the server closing the room, costs nothing", async () => {
-    const [a, b] = [await signIn("A"), await signIn("B")];
+    const [a, b] = [signIn("A"), signIn("B")];
     const early = await duel(a.token, b.token);
     await early.clients[0]!.leave();
     await until("seat freed", () => early.room.state.players.size === 1);
@@ -130,7 +115,7 @@ describe("ranked matches", () => {
   });
 
   test("nobody gains points when both connections are lost", async () => {
-    const [a, b] = [await signIn("A"), await signIn("B")];
+    const [a, b] = [signIn("A"), signIn("B")];
     const d = await duel(a.token, b.token);
     await d.goLive();
     d.room.state.players.get(d.clients[1]!.sessionId)!.connected = false;
@@ -140,15 +125,27 @@ describe("ranked matches", () => {
   });
 
   test("one account in both seats is not ranked", async () => {
-    const a = await signIn("A");
+    const a = signIn("A");
     const d = await duel(a.token, a.token);
     await finish(d);
     expect(d.told[0]).toEqual([{ ranked: false, reason: "sameAccount" }]);
     expect(recordOf(a.token)).toEqual([1000, 0, 0]);
   });
 
+  test("a guest leaves the record of a member alone", async () => {
+    const a = signIn("A");
+    for (const guest of [undefined, "made-up"]) {
+      const d = await duel(a.token, guest);
+      expect([...d.room.state.players.values()].map((p) => p.name)).toEqual(["A", "guest1"]);
+      await finish(d);
+      expect(d.told).toEqual([[{ ranked: false, reason: "guest" }], [{ ranked: false, reason: "guest" }]]);
+      await colyseus.cleanup();
+    }
+    expect(recordOf(a.token)).toEqual([1000, 0, 0]);
+  });
+
   test("games against the computer are not ranked", async () => {
-    const a = await signIn("A");
+    const a = signIn("A");
     const room = (await colyseus.createRoom(ROOM_NAME, { bot: "easy" })) as unknown as DuelRoom;
     const c = await colyseus.connectTo(room as any, { token: a.token });
     c.reconnection.enabled = false;
