@@ -3,7 +3,7 @@ import { absorbed } from "../shared/armor.ts";
 import { ARENA, ARENA_HALF_X, ARENA_HALF_Z, SPAWNS } from "../shared/arena.ts";
 import { BOT_ID, BOT_LABELS, isBotLevel, type BotLevel } from "../shared/bots.ts";
 import { ALL_BUTTONS } from "../shared/buttons.ts";
-import { blastDamage, resolveShots, type ShotResult, type TargetPose } from "../shared/combat.ts";
+import { blastDamage, resolveShots, rocketDamage, type ShotResult, type TargetPose } from "../shared/combat.ts";
 import { MAX_HP, MAX_REWIND_MS, PATCH_MS, RECONNECT_SECONDS, TICK_RATE } from "../shared/constants.ts";
 import {
   BLAST_RADIUS, dropGrenade, launchRocket, ROCKET_BLAST_RADIUS, SELF_DAMAGE_SCALE, SMOKE_TICKS, stepGrenade, stepRocket, throwGrenade, type GrenadeBody,
@@ -245,7 +245,7 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
         this.state.smokes.set(key, new Smoke().assign({ x: body.x, y: body.y, z: body.z }));
         continue;
       }
-      this.explode(live.ownerId, live.arm, { x: body.x, y: body.y + 0.1, z: body.z });
+      this.explode(live.ownerId, live.arm, { x: body.x, y: body.y + 0.1, z: body.z }, body.direct === true);
     }
   }
 
@@ -257,14 +257,16 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
     }
   }
 
-  private explode(ownerId: string, arm: number, at: Vec3) {
+  private explode(ownerId: string, arm: number, at: Vec3, direct: boolean) {
     const radius = arm === Arm.LAUNCHER ? ROCKET_BLAST_RADIUS : BLAST_RADIUS;
     this.broadcast("explosion", { at, radius } satisfies ServerMessages["explosion"]);
-    const max = WEAPONS[arm]!.damage;
+    const weapon = WEAPONS[arm]!;
     for (const [id, player] of this.state.players) {
       if (!player.alive) { continue; }
       const scale = id === ownerId ? SELF_DAMAGE_SCALE : 1;
-      const damage = Math.round(blastDamage(at, player, radius, max, ARENA) * scale);
+      const full = arm === Arm.LAUNCHER
+        ? rocketDamage(at, player, direct && id !== ownerId, weapon, radius, ARENA) : blastDamage(at, player, radius, weapon.damage, ARENA);
+      const damage = Math.round(full * scale);
       if (damage > 0) {
         const chest = { x: player.x, y: player.y + player.height * 0.6, z: player.z };
         this.pendingHits.push({ attackerId: ownerId, victimId: id, damage, head: false, at: chest, from: at });

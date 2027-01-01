@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { ARENA, ARENA_HALF_X, ARENA_HALF_Z, SPAWNS } from "../src/shared/arena.ts";
 import { absorbed, Armor } from "../src/shared/armor.ts";
 import { Button, has } from "../src/shared/buttons.ts";
-import { blastDamage, resolveShots } from "../src/shared/combat.ts";
+import { resolveShots, rocketDamage } from "../src/shared/combat.ts";
 import { overlapsAny } from "../src/shared/collision.ts";
 import { MAX_HP, PLAYER_HALF_WIDTH, STAND_HEIGHT } from "../src/shared/constants.ts";
 import {
@@ -60,7 +60,7 @@ function duel(levels: [BotLevel, BotLevel], seed: number, loadouts: [Loadout, Lo
       if (arm === Arm.SMOKE) { smokes.push({ x: body.x, y: body.y, z: body.z, ticks: SMOKE_TICKS }); }
       if (arm !== Arm.LAUNCHER) { continue; }
       for (const i of [0, 1] as const) {
-        hurt(i, blastDamage(body, bodies[i], ROCKET_BLAST_RADIUS, WEAPONS[arm]!.damage, ARENA) * (i === owner ? SELF_DAMAGE_SCALE : 1));
+        hurt(i, rocketDamage(body, bodies[i], body.direct === true && i !== owner, WEAPONS[arm]!, ROCKET_BLAST_RADIUS, ARENA) * (i === owner ? SELF_DAMAGE_SCALE : 1));
       }
     }
     flying = flying.filter((f) => f.body.fuse > 0);

@@ -34,7 +34,7 @@ const DEFAULT_HABIT: Habit = { near: 5, far: 15, min: 0, max: Infinity };
 const HABITS: Partial<Record<number, Habit>> = {
   [Arm.SHOTGUN]: { near: 0, far: 4, min: 0, max: 13 },
   [Arm.SNIPER]: { near: 10, far: 28, min: 5, max: Infinity },
-  [Arm.LAUNCHER]: { near: 8, far: 18, min: 5, max: Infinity },
+  [Arm.LAUNCHER]: { near: 9, far: 18, min: 6.5, max: Infinity },
 };
 /** Keeps the bot from swapping weapons back and forth at the edge of a distance. */
 const SWAP_MARGIN = 1.5;

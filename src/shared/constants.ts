@@ -21,6 +21,11 @@ export const AIR_ACCEL = 20;
 export const GRAVITY = 22;
 export const JUMP_SPEED = 8;
 export const MAX_FALL_SPEED = 40;
+/**
+ * Highest point the feet can reach. Above every jump, so only an upward dash ever meets it,
+ * and below the top of the outer walls, so nobody can leave the map.
+ */
+export const CEILING = 5.8;
 export const STEP_HEIGHT = 0.55;
 
 export const SLIDE_SPEED = 12.5;
@@ -29,7 +34,7 @@ export const SLIDE_DRAG = 1.2;
 export const SLIDE_TICKS = 42;
 export const SLIDE_COOLDOWN_TICKS = 30;
 
-export const MAX_HP = 100;
+export const MAX_HP = 150;
 export const ROUNDS_TO_WIN = 5;
 export const COUNTDOWN_SECONDS = 3;
 export const ROUND_SECONDS = 90;

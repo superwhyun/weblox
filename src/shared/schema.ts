@@ -1,3 +1,4 @@
+import { MAX_HP } from "./constants.ts";
 import { schema, t, type SchemaType } from "@colyseus/schema";
 
 /** One input frame. View angles travel as float32, and the step reads the decoded value on both sides. */
@@ -13,7 +14,7 @@ export type PlayerInput = SchemaType<typeof PlayerInput>;
 export const Player = schema({
   name: t.string().default(""),
   team: t.uint8().default(0),
-  hp: t.uint8().default(100),
+  hp: t.uint8().default(MAX_HP),
   connected: t.boolean().default(true),
   rematch: t.boolean().default(false),
   yaw: t.float32().default(0),

@@ -1,9 +1,9 @@
 import { describe, expect, test } from "vitest";
 import { absorbed, Armor } from "../src/shared/armor.ts";
 import { Button } from "../src/shared/buttons.ts";
-import { resolveShots } from "../src/shared/combat.ts";
+import { resolveShots, rocketDamage } from "../src/shared/combat.ts";
 import { MAX_HP, STAND_HEIGHT, WALK_SPEED } from "../src/shared/constants.ts";
-import { launchRocket, SMOKE_RADIUS, smokeBetween, stepGrenade, stepRocket, throwGrenade, type GrenadeBody } from "../src/shared/grenade.ts";
+import { launchRocket, ROCKET_BLAST_RADIUS, SMOKE_RADIUS, smokeBetween, stepGrenade, stepRocket, throwGrenade, type GrenadeBody } from "../src/shared/grenade.ts";
 import { armOf, freshLoadout, isScoped, stepPlayer, type Action, type SimState } from "../src/shared/player.ts";
 import { Arm, armsFor, cleanLoadout, DASH_COOLDOWN_TICKS, DASH_TICKS, DEFAULT_LOADOUT, GRENADE_FUSE_TICKS, HEAL_TICKS, SCOPE_TICKS, Slot, SLOT_COUNT, WEAPONS, type Loadout } from "../src/shared/weapons.ts";
 import { command, DT, FLOOR, makeBox, makePlayer } from "./helpers.ts";
@@ -83,7 +83,7 @@ describe("sniper rifle", () => {
 
   test("a head shot kills, a body shot does not", () => {
     const s = { ...withPrimary(Arm.SNIPER), scopeTicks: SCOPE_TICKS };
-    expect(resolveShots(s, 0, 0, { ...level, seq: 1 }, target(-10), [FLOOR])[0]!.damage).toBeGreaterThanOrEqual(100);
+    expect(resolveShots(s, 0, 0, { ...level, seq: 1 }, target(-10), [FLOOR])[0]!.damage).toBeGreaterThanOrEqual(MAX_HP);
     expect(resolveShots(s, 0, -0.08, { ...level, seq: 1 }, target(-10), [FLOOR])[0]!.damage).toBe(80);
   });
 
@@ -137,6 +137,16 @@ describe("rocket launcher", () => {
     expect(fly(launchRocket(s, 0, 0), target(-10)).z).toBeGreaterThan(-9.5);
   });
 
+  test("a direct hit deals 100, anything else in the blast 50, and nothing behind a wall", () => {
+    const spec = WEAPONS[Arm.LAUNCHER]!;
+    const at = (z: number, direct = false, boxes = [FLOOR]) => rocketDamage({ x: 0, y: 1, z: 0 }, target(z), direct, spec, ROCKET_BLAST_RADIUS, boxes);
+    expect([at(-0.6, true), at(-1), at(-5.8), at(-6.2)]).toEqual([100, 50, 50, 0]);
+    expect(at(-4, false, [FLOOR, makeBox(-5, 0, -3, 5, 4, -2)])).toBe(0);
+    const flown = fly(launchRocket(makePlayer(), 0, 0), target(-10));
+    expect(flown.direct).toBe(true);
+    expect(fly(launchRocket(makePlayer(), 0, 0), null, [FLOOR, makeBox(-5, 0, -11, 5, 5, -10)]).direct).toBeUndefined();
+  });
+
   test("gives up after a few seconds in the open", () => {
     expect(fly(launchRocket(makePlayer(), 0, 1), null, []).ticks).toBeLessThanOrEqual(240);
   });
@@ -149,12 +159,14 @@ describe("submachine gun and hammer", () => {
     expect(loss(Arm.RIFLE)).toBeGreaterThan(1);
   });
 
-  test("the right button stabs with the knife at the pace of a slash, and F always slashes", () => {
+  test("the right button stabs with the knife at the pace of a slash, and F stabs too", () => {
     const s = makePlayer({ slot: Slot.MELEE });
     const stabs = run(s, Button.AIM, 100, Slot.MELEE);
     expect(stabs.every((a) => a.stab)).toBe(true);
     expect(stabs).toHaveLength(run(makePlayer({ slot: Slot.MELEE }), Button.FIRE, 100, Slot.MELEE).length);
-    expect(run(makePlayer(), Button.QUICK_MELEE | Button.AIM, 1)[0]!.stab).toBeUndefined();
+    expect(run(makePlayer(), Button.QUICK_MELEE, 1)[0]!.stab).toBe(true);
+    expect(run(makePlayer({ slot: Slot.MELEE }), Button.FIRE, 1, Slot.MELEE)[0]!.stab).toBeUndefined();
+    expect(run(carrying([Arm.RIFLE, Arm.PISTOL, Arm.HAMMER, Arm.GRENADE]), Button.QUICK_MELEE, 1)[0]!.stab).toBeUndefined();
     expect(run(carrying([Arm.RIFLE, Arm.PISTOL, Arm.HAMMER, Arm.GRENADE], { slot: Slot.MELEE }), Button.AIM, 60, Slot.MELEE)).toHaveLength(0);
   });
 
@@ -176,6 +188,19 @@ describe("katana", () => {
     expect(s.z).toBeLessThan(-4);
     expect(s.z).toBeGreaterThan(-5);
     expect(speed(s)).toBeLessThanOrEqual(WALK_SPEED);
+  });
+
+  test("goes where the player looks, and looking down on the ground does not shorten it", () => {
+    const dash = (pitch: number, over: Partial<SimState> = {}) => {
+      const s = { ...ready(), ...over };
+      for (let i = 0; i <= DASH_TICKS; i++) { stepPlayer(s, command({ buttons: Button.AIM, slot: Slot.MELEE, pitch }), DT, [FLOOR]); }
+      return s;
+    };
+    expect(dash(Math.PI / 4).y).toBeGreaterThan(2.8);
+    expect(dash(1.5).y).toBeGreaterThan(4);
+    expect(dash(1.5).vy).toBeLessThanOrEqual(0);
+    expect(dash(-1).z).toBeCloseTo(dash(0).z, 5);
+    expect(dash(-1, { y: 5, grounded: false }).y).toBeLessThan(2);
   });
 
   test("holding the button gives one dash, and the next has to wait", () => {
@@ -340,10 +365,27 @@ describe("quick keys", () => {
     expect(medic).toMatchObject({ healing: 0, utilities: 1 });
   });
 
-  test("F does not let a gun holder dash", () => {
+  test("F and the right button dash with a gun in hand, in either order, once per press", () => {
+    for (const first of [Button.QUICK_MELEE, Button.AIM]) {
+      const s = carrying([Arm.RIFLE, Arm.PISTOL, Arm.KATANA, Arm.GRENADE]);
+      run(s, first, 5);
+      expect(s.z).toBe(0);
+      run(s, Button.QUICK_MELEE | Button.AIM, DASH_COOLDOWN_TICKS + 30);
+      expect(s.z).toBeLessThan(-4);
+      expect(s.z).toBeGreaterThan(-5);
+      expect(s.scopeTicks).toBe(0);
+      run(s, 0, 60);
+      expect(armOf(s)).toBe(Arm.RIFLE);
+    }
+  });
+
+  test("F with another blade, or the sight held while drawing the katana, is not a dash", () => {
+    const hammer = carrying([Arm.RIFLE, Arm.PISTOL, Arm.HAMMER, Arm.GRENADE]);
+    run(hammer, Button.QUICK_MELEE | Button.AIM, 10);
+    expect(hammer.z).toBe(0);
     const s = carrying([Arm.RIFLE, Arm.PISTOL, Arm.KATANA, Arm.GRENADE]);
-    run(s, Button.QUICK_MELEE, 5);
-    run(s, Button.QUICK_MELEE | Button.AIM, 10);
+    run(s, Button.AIM, 20);
+    run(s, Button.AIM, 20, Slot.MELEE);
     expect(s.z).toBe(0);
   });
 });

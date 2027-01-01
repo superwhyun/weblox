@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { chromium, type Page } from "playwright-core";
 import { createServer } from "vite";
 import { Armor } from "../src/shared/armor.ts";
+import { MAX_HP } from "../src/shared/constants.ts";
 import { Arm, WEAPONS } from "../src/shared/weapons.ts";
 
 process.env.WEBLOX_DB = ":memory:";
@@ -105,7 +106,7 @@ try {
     await a.mouse.up({ button: "right" });
     await shoot(a, `${name}-4-after`);
     await a.waitForTimeout(350);
-    check(`${WEAPONS[arm]!.label} hurts at ${gap} m`, hpOf(idB) < 100, hpOf(idB));
+    check(`${WEAPONS[arm]!.label} hurts at ${gap} m`, hpOf(idB) < MAX_HP, hpOf(idB));
     check("prediction matches the server", (await sim(a)).drift < 0.05);
   }
 
@@ -130,8 +131,24 @@ try {
   await a.waitForTimeout(40);
   await shoot(a, "quick-melee");
   await a.waitForTimeout(700);
-  check("F stabs and gives the rifle back", hpOf(idB) === 60 && (await sim(a)).quick === 0, hpOf(idB));
-  for (const [side, yaw, left] of [["front", Math.PI, 60], ["back", 0, 0]] as const) {
+  check("F stabs and gives the rifle back", hpOf(idB) === MAX_HP - 40 && (await sim(a)).quick === 0, hpOf(idB));
+  // A dash up with the rifle in hand: F and the right button together.
+  await stage(Arm.KATANA, 9);
+  await a.keyboard.press("Digit1");
+  await a.evaluate(() => { (window as any).__duel.controls.pitch = 0.9; });
+  await a.waitForTimeout(500);
+  await a.keyboard.down("KeyF");
+  await a.mouse.down({ button: "right" });
+  await a.waitForTimeout(170);
+  const risen = (await sim(a)).y;
+  await shoot(a, "dash-up");
+  await a.mouse.up({ button: "right" });
+  await a.keyboard.up("KeyF");
+  check("F and a right click dash upwards", risen > 2, risen);
+  await a.waitForTimeout(900);
+  check("prediction matches the server", (await sim(a)).drift < 0.05);
+
+  for (const [side, yaw, left] of [["front", Math.PI, MAX_HP - 40], ["back", 0, 0]] as const) {
     await stage(Arm.KNIFE, 2.4);
     await b.evaluate((y) => { (window as any).__duel.controls.yaw = y; }, yaw);
     await a.waitForTimeout(400);
@@ -182,7 +199,7 @@ try {
   room.state.players.get(idA).assign({ x: cloud.x, z: cloud.z });
   await a.waitForTimeout(500);
   await shoot(a, "smoke-3-inside");
-  check("smoke hurts nobody", hpOf(idA) === 100 && hpOf(idB) === 100);
+  check("smoke hurts nobody", hpOf(idA) === MAX_HP && hpOf(idB) === MAX_HP);
   await a.waitForFunction(() => (window as any).__duel.room.state.smokes.size === 0, undefined, { timeout: 9000 });
   check("smoke clears", true);
 } finally {

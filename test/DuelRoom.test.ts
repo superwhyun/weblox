@@ -6,7 +6,7 @@ import type { DuelRoom } from "../src/server/DuelRoom.ts";
 import { advanceMatch, startMatch } from "../src/shared/match.ts";
 import { absorbed, Armor } from "../src/shared/armor.ts";
 import { Button } from "../src/shared/buttons.ts";
-import { ROOM_NAME, WALK_SPEED } from "../src/shared/constants.ts";
+import { MAX_HP, ROOM_NAME, WALK_SPEED } from "../src/shared/constants.ts";
 import type { PlayerInput } from "../src/shared/schema.ts";
 import { Arm, Slot } from "../src/shared/weapons.ts";
 
@@ -91,7 +91,7 @@ describe("DuelRoom", () => {
     const hits: any[] = [];
     ctx.clients[0]!.onMessage("hit", (m: any) => hits.push(m));
     send(ctx, 0, { buttons: Button.FIRE, pitch: -0.1 });
-    await until("damage", () => ctx.player(1).hp === 83);
+    await until("damage", () => ctx.player(1).hp === MAX_HP - 17);
     ctx.player(1).hp = 5;
     await sleep(150);
     send(ctx, 0, { pitch: -0.1 }, 8);
@@ -113,7 +113,7 @@ describe("DuelRoom", () => {
     ctx.player(1).x = -15;
     await sleep(60);
     send(ctx, 0, { buttons: Button.FIRE, pitch: -0.1 });
-    await until("rewound hit", () => ctx.player(1).hp < 100, 1500);
+    await until("rewound hit", () => ctx.player(1).hp < MAX_HP, 1500);
     view.lastSeenBy = original;
   });
 
@@ -144,7 +144,7 @@ describe("DuelRoom", () => {
     send(ctx, 0, { slot: Slot.UTILITY, pitch: -0.5 });
     await until("grenade", () => ctx.room.state.grenades.size === 1);
     await until("explosion", () => ctx.room.state.grenades.size === 0);
-    expect(ctx.player(1).hp).toBeLessThan(100);
+    expect(ctx.player(1).hp).toBeLessThan(MAX_HP);
   });
 
   test("weapons change at once before the fight, and from the next round during it", async () => {
@@ -180,7 +180,7 @@ describe("DuelRoom", () => {
     await until("hit", () => hits.length > 0 && shots.length > 0);
     expect(hits).toHaveLength(1);
     expect(hits[0].damage).toBeGreaterThan(30);
-    expect(ctx.player(1).hp).toBe(Math.max(0, 100 - hits[0].damage));
+    expect(ctx.player(1).hp).toBe(Math.max(0, MAX_HP - hits[0].damage));
     expect(shots[0]).toMatchObject({ arm: Arm.SHOTGUN });
     expect(shots[0].to).toHaveLength(8);
   });
@@ -190,9 +190,9 @@ describe("DuelRoom", () => {
     await goLive(ctx);
     ctx.player(1).z = -12;
     for (let i = 0; i < 20; i++) { send(ctx, 0, { buttons: Button.QUICK_UTILITY }, 10); await sleep(160); }
-    await until("own blast", () => ctx.player(0).hp < 100);
+    await until("own blast", () => ctx.player(0).hp < MAX_HP);
     expect(ctx.player(0).hp).toBeGreaterThan(0);
-    expect(ctx.player(1).hp).toBe(100);
+    expect(ctx.player(1).hp).toBe(MAX_HP);
     expect(ctx.player(0)).toMatchObject({ utilities: 0, cookTicks: 0, slot: Slot.PRIMARY });
   });
 
@@ -206,7 +206,7 @@ describe("DuelRoom", () => {
     await until("drop", () => !ctx.player(1).alive && ctx.room.state.grenades.size === 1);
     expect(ctx.player(1).cookTicks).toBe(0);
     await until("explosion", () => ctx.room.state.grenades.size === 0);
-    expect(ctx.player(0).hp).toBe(100);
+    expect(ctx.player(0).hp).toBe(MAX_HP);
     await until("next round", () => ctx.room.state.phase === "countdown");
     expect(ctx.player(1)).toMatchObject({ alive: true, utilities: 1, quick: 0 });
   });
@@ -218,14 +218,14 @@ describe("DuelRoom", () => {
     send(ctx, 0, { buttons: Button.FIRE, pitch: -0.1 });
     await until("rocket", () => ctx.room.state.grenades.size === 1);
     expect([...ctx.room.state.grenades.values()][0]!.arm).toBe(Arm.LAUNCHER);
-    await until("damage", () => ctx.player(1).hp < 50);
-    expect(ctx.player(0).hp).toBe(100);
+    await until("damage", () => ctx.player(1).hp === MAX_HP - 100);
+    expect(ctx.player(0).hp).toBe(MAX_HP);
     send(ctx, 0, {}, 15);
     ctx.player(0).assign({ primaryAmmo: 1, reloadTicks: 0, cooldown: 0, triggerLatch: false });
     await sleep(150);
     send(ctx, 0, { buttons: Button.FIRE, pitch: -1.5 });
-    await until("own blast", () => ctx.player(0).hp < 100);
-    expect(ctx.player(0).hp).toBeGreaterThan(50);
+    await until("own blast", () => ctx.player(0).hp < MAX_HP);
+    expect(ctx.player(0).hp).toBe(MAX_HP - 25);
   });
 
   test("smoke stays for a while, hurts nobody, and is gone in the next round", async () => {
@@ -236,7 +236,7 @@ describe("DuelRoom", () => {
     await sleep(50);
     send(ctx, 0, { slot: Slot.UTILITY, buttons: Button.FIRE, pitch: -0.5 });
     await until("smoke", () => ctx.room.state.smokes.size === 1);
-    expect(ctx.player(1).hp).toBe(100);
+    expect(ctx.player(1).hp).toBe(MAX_HP);
     const ticks = (ctx.room as any).smokeTicks as Map<string, number>;
     for (const key of ticks.keys()) { ticks.set(key, 2); }
     await until("clear air", () => ctx.room.state.smokes.size === 0);
@@ -247,7 +247,7 @@ describe("DuelRoom", () => {
     ctx.clients[1]!.send("loadout", [Arm.RIFLE, Arm.PISTOL, Arm.KNIFE, Arm.MEDKIT, Armor.HEAVY]);
     await goLive(ctx);
     send(ctx, 0, { buttons: Button.FIRE, pitch: -0.1 });
-    await until("damage through armour", () => ctx.player(1).hp === 100 - absorbed(17, Armor.HEAVY));
+    await until("damage through armour", () => ctx.player(1).hp === MAX_HP - absorbed(17, Armor.HEAVY));
     ctx.player(1).hp = 50;
     const patient = async (ticks: number, buttons = 0) => {
       for (let left = ticks; left > 0; left -= 6) { send(ctx, 1, { slot: Slot.UTILITY, buttons }, Math.min(6, left)); await sleep(100); }

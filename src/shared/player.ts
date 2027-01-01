@@ -2,12 +2,12 @@ import type { Box } from "./arena.ts";
 import { Armor, armorOf } from "./armor.ts";
 import { Button, has } from "./buttons.ts";
 import {
-  AIR_ACCEL, CROUCH_HEIGHT, CROUCH_SPEED, EYE_OFFSET, GRAVITY, GROUND_ACCEL, JUMP_SPEED, MAX_FALL_SPEED,
+  AIR_ACCEL, CEILING, CROUCH_HEIGHT, CROUCH_SPEED, EYE_OFFSET, GRAVITY, GROUND_ACCEL, JUMP_SPEED, MAX_FALL_SPEED,
   PLAYER_HALF_WIDTH as HALF, SLIDE_COOLDOWN_TICKS, SLIDE_DRAG, SLIDE_MIN_SPEED, SLIDE_SPEED, SLIDE_TICKS,
   STAND_HEIGHT, STEP_HEIGHT, WALK_SPEED,
 } from "./constants.ts";
 import { moveAxis, overlapsAny } from "./collision.ts";
-import type { Vec3 } from "./vec.ts";
+import { directionFrom, type Vec3 } from "./vec.ts";
 import {
   Arm, ARMOR_SLOT, DASH_COOLDOWN_TICKS, DASH_SPEED, DASH_TICKS, DEFAULT_LOADOUT, GRENADE_FUSE_TICKS, HEAL_TICKS, SCOPE_TICKS, Slot, SLOT_COUNT, SWITCH_TICKS, WEAPONS, type Loadout, type WeaponSpec,
 } from "./weapons.ts";
@@ -99,7 +99,7 @@ export function stepPlayer(s: SimState, cmd: Command, dt: number, boxes: readonl
 
 function stepMovement(s: SimState, cmd: Command, dt: number, boxes: readonly Box[]): void {
   const buttons = s.frozen ? 0 : cmd.buttons;
-  updateDash(s, has(buttons, Button.AIM), cmd.yaw);
+  updateDash(s, buttons, cmd);
   const slideHeld = has(buttons, Button.SLIDE);
 
   if (s.dashTicks === 0) { updateSlide(s, slideHeld); }
@@ -116,33 +116,45 @@ function stepMovement(s: SimState, cmd: Command, dt: number, boxes: readonly Box
   }
 
   const wasGrounded = s.grounded;
-  let jumped = false;
-  if (wasGrounded && has(buttons, Button.JUMP)) {
+  const dashing = s.dashTicks > 0;
+  let leftGround = dashing && s.vy > 0;
+  if (wasGrounded && !dashing && has(buttons, Button.JUMP)) {
     s.vy = JUMP_SPEED;
-    jumped = true;
+    leftGround = true;
     if (s.slideTicks > 0) { endSlide(s); }
   }
-  s.vy = Math.max(s.vy - GRAVITY * dt, -MAX_FALL_SPEED);
+  // A dash flies straight, without falling.
+  s.vy = dashing ? s.vy : Math.max(s.vy - GRAVITY * dt, -MAX_FALL_SPEED);
 
-  moveHorizontal(s, dt, wasGrounded && !jumped, boxes);
-  moveVertical(s, dt, wasGrounded && !jumped, boxes);
+  moveHorizontal(s, dt, wasGrounded && !leftGround, boxes);
+  moveVertical(s, dt, wasGrounded && !leftGround, boxes);
 }
 
-/** One press of the right button gives one dash, straight ahead. It leaves no speed behind when it ends. */
-function updateDash(s: SimState, held: boolean, yaw: number): void {
+/**
+ * One press of the right button gives one dash where the player looks, with the katana in hand
+ * or while the quick melee key is down. It leaves no speed behind when it ends.
+ */
+function updateDash(s: SimState, buttons: number, cmd: Command): void {
   if (s.dashCooldown > 0) { s.dashCooldown--; }
   if (s.dashTicks > 0 && --s.dashTicks === 0) {
     const keep = Math.min(1, (WALK_SPEED * armorOf(s.armor).speed) / Math.max(Math.hypot(s.vx, s.vz), 0.01));
     s.vx *= keep;
     s.vz *= keep;
+    s.vy = 0;
   }
-  const pressed = held && !s.dashLatch;
-  s.dashLatch = held;
-  if (!pressed || s.quick > 0 || armOf(s) !== Arm.KATANA || s.dashCooldown > 0) { return; }
+  const inHand = s.slot === Slot.MELEE && s.quick === 0;
+  const wanted = s.melee === Arm.KATANA && s.cookTicks === 0 && has(buttons, Button.AIM)
+    && (inHand || has(buttons, Button.QUICK_MELEE));
+  const pressed = wanted && !s.dashLatch;
+  s.dashLatch = wanted;
+  if (!pressed || s.dashCooldown > 0) { return; }
   if (s.slideTicks > 0) { endSlide(s); }
+  // On the ground, looking down must not shorten the dash.
+  const dir = directionFrom(cmd.yaw, s.grounded ? Math.max(0, cmd.pitch) : cmd.pitch);
   const speed = DASH_SPEED * armorOf(s.armor).speed;
-  s.vx = -Math.sin(yaw) * speed;
-  s.vz = -Math.cos(yaw) * speed;
+  s.vx = dir.x * speed;
+  s.vy = dir.y * speed;
+  s.vz = dir.z * speed;
   s.dashTicks = DASH_TICKS;
   s.dashCooldown = DASH_COOLDOWN_TICKS;
 }
@@ -225,6 +237,7 @@ function moveHorizontal(s: SimState, dt: number, canStep: boolean, boxes: readon
 
 function moveVertical(s: SimState, dt: number, snapDown: boolean, boxes: readonly Box[]): void {
   const falling = s.vy <= 0;
+  if (s.y + s.vy * dt > CEILING) { s.vy = Math.max(0, (CEILING - s.y) / dt); }
   if (moveAxis(s, "y", s.vy * dt, HALF, s.height, boxes)) {
     s.grounded = falling;
     s.vy = 0;
@@ -267,6 +280,8 @@ function stepWeapons(s: SimState, cmd: Command): Action | null {
   if (cmd.slot !== s.slot && cmd.slot >= 0 && cmd.slot < SLOT_COUNT) {
     s.slot = cmd.slot;
     putAway(s, 0);
+    // A button held down for the sight of the last gun is not a dash.
+    s.dashLatch = has(cmd.buttons, Button.AIM);
     s.cooldown = Math.max(s.cooldown, SWITCH_TICKS);
   }
   stepQuick(s, cmd.buttons);
@@ -282,7 +297,7 @@ function stepWeapons(s: SimState, cmd: Command): Action | null {
   s.scopeTicks = aiming ? Math.min(SCOPE_TICKS, s.scopeTicks + 1) : 0;
 
   const trigger = has(cmd.buttons, Button.FIRE);
-  const stab = weapon.backstab !== undefined && s.quick === 0 && !trigger && has(cmd.buttons, Button.AIM);
+  const stab = weapon.backstab !== undefined && (s.quick > 0 || (!trigger && has(cmd.buttons, Button.AIM)));
   const pressed = s.quick > 0 ? !s.quickDone : stab || (trigger && (weapon.automatic || !s.triggerLatch));
   if (!trigger) { s.triggerLatch = false; }
   if (weapon.kind === "heal") { return stepHealing(s, arm, pressed); }

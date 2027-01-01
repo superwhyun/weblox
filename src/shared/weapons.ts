@@ -23,6 +23,8 @@ export interface WeaponSpec {
   damage: number;
   /** A blade with this has a second attack on the right button, which deals this much from behind and `damage` otherwise. */
   backstab?: number;
+  /** Damage anywhere within the blast, for a weapon whose `damage` needs a direct hit. */
+  splash?: number;
   /** Bullets per shot. */
   pellets: number;
   headMultiplier: number;
@@ -54,7 +56,7 @@ export const WEAPONS: readonly WeaponSpec[] = [
     spread: 0.002, moveSpread: 0.006, airSpread: 0.02, kick: 0.014,
   },
   {
-    label: "단검", role: "우클릭으로 등을 찌르면 150", slot: Slot.MELEE, pellets: 1, zoom: 1, scoped: false, kind: "melee", automatic: true, damage: 40, backstab: 150, headMultiplier: 1, range: 2.6,
+    label: "단검", role: "F나 우클릭으로 등을 찌르면 150", slot: Slot.MELEE, pellets: 1, zoom: 1, scoped: false, kind: "melee", automatic: true, damage: 40, backstab: 150, headMultiplier: 1, range: 2.6,
     cooldownTicks: ticks(0.55), magazine: 0, reloadTicks: 0,
     spread: 0, moveSpread: 0, airSpread: 0, kick: 0,
   },
@@ -74,8 +76,8 @@ export const WEAPONS: readonly WeaponSpec[] = [
     spread: 0.05, moveSpread: 0.018, airSpread: 0.08, kick: 0.05,
   },
   {
-    label: "로켓 발사기", role: "엄폐물 뒤까지 폭발", slot: Slot.PRIMARY, pellets: 1, zoom: 1.5, scoped: false, kind: "rocket", automatic: false,
-    damage: 90, headMultiplier: 1, range: 0, cooldownTicks: ticks(0.5), magazine: 1, reloadTicks: ticks(1.8),
+    label: "로켓 발사기", role: "직격 100, 넓은 폭발 50", slot: Slot.PRIMARY, pellets: 1, zoom: 1.5, scoped: false, kind: "rocket", automatic: false,
+    damage: 100, splash: 50, headMultiplier: 1, range: 0, cooldownTicks: ticks(0.5), magazine: 1, reloadTicks: ticks(1.8),
     spread: 0, moveSpread: 0, airSpread: 0, kick: 0.04,
   },
   {
@@ -94,7 +96,7 @@ export const WEAPONS: readonly WeaponSpec[] = [
     spread: 0, moveSpread: 0, airSpread: 0, kick: 0,
   },
   {
-    label: "돌진검", role: "우클릭으로 돌진해 접근", slot: Slot.MELEE, pellets: 1, zoom: 1, scoped: false, kind: "melee", automatic: true,
+    label: "돌진검", role: "우클릭으로 보는 방향 돌진", slot: Slot.MELEE, pellets: 1, zoom: 1, scoped: false, kind: "melee", automatic: true,
     damage: 45, headMultiplier: 1, range: 2.8, cooldownTicks: ticks(0.6), magazine: 0, reloadTicks: 0,
     spread: 0, moveSpread: 0, airSpread: 0, kick: 0,
   },

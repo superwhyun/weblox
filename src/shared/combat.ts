@@ -3,7 +3,7 @@ import { rayBox, rayWorld } from "./collision.ts";
 import { HEAD_HALF_WIDTH, HEAD_SIZE, PLAYER_HALF_WIDTH } from "./constants.ts";
 import { eyeOf, isScoped, type Action, type SimState } from "./player.ts";
 import { along, directionFrom, distance, type Vec3 } from "./vec.ts";
-import { WEAPONS } from "./weapons.ts";
+import { WEAPONS, type WeaponSpec } from "./weapons.ts";
 
 /** Extra reach around a target for melee swings, in metres. */
 const MELEE_PADDING = 0.35;
@@ -84,14 +84,20 @@ export function resolveShot(
   return { from, to: along(from, dir, at), hit: true, head, damage };
 }
 
-/** Explosion damage: full at the centre, zero at the edge, blocked by walls. */
-export function blastDamage(centre: Vec3, target: TargetPose, radius: number, max: number, boxes: readonly Box[]): number {
+/** Distance from an explosion to a target's chest, or Infinity when it is out of reach or behind a wall. */
+function blastDistance(centre: Vec3, target: TargetPose, radius: number, boxes: readonly Box[]): number {
   const chest = { x: target.x, y: target.y + target.height * 0.6, z: target.z };
   const d = distance(centre, chest);
-  if (d >= radius) { return 0; }
-  if (d > 0.01) {
-    const dir = { x: (chest.x - centre.x) / d, y: (chest.y - centre.y) / d, z: (chest.z - centre.z) / d };
-    if (rayWorld(centre, dir, d, boxes) < d) { return 0; }
-  }
-  return Math.round(max * (1 - d / radius));
+  if (d >= radius) { return Infinity; }
+  if (d <= 0.01) { return d; }
+  const dir = { x: (chest.x - centre.x) / d, y: (chest.y - centre.y) / d, z: (chest.z - centre.z) / d };
+  return rayWorld(centre, dir, d, boxes) < d ? Infinity : d;
 }
+
+/** Damage of a grenade: full at the centre, zero at the edge, blocked by walls. */
+export const blastDamage = (centre: Vec3, target: TargetPose, radius: number, max: number, boxes: readonly Box[]): number =>
+  Math.round(max * Math.max(0, 1 - blastDistance(centre, target, radius, boxes) / radius));
+
+/** Damage of a rocket: full on a direct hit, otherwise the same anywhere within the blast. */
+export const rocketDamage = (centre: Vec3, target: TargetPose, direct: boolean, weapon: WeaponSpec, radius: number, boxes: readonly Box[]): number =>
+  (direct ? weapon.damage : blastDistance(centre, target, radius, boxes) < radius ? weapon.splash ?? 0 : 0);
