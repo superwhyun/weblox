@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import { CROUCH_HEIGHT, STAND_HEIGHT } from "../../shared/constants.ts";
+import { ARMORS } from "../../shared/armor.ts";
 import { Arm, WEAPONS } from "../../shared/weapons.ts";
 import type { PlayerPose } from "../view.ts";
-import { ANKLE, fighterParts, FOREARM, HIP_HEIGHT, NECK, SHIN, SHOULDER, THIGH, UPPER_ARM } from "./fighterParts.ts";
+import { ANKLE, armorPlates, fighterParts, FOREARM, HIP_HEIGHT, NECK, SHIN, SHOULDER, THIGH, UPPER_ARM } from "./fighterParts.ts";
 import { createFlash } from "./flash.ts";
 import { createWeapon, MUZZLE } from "./weapons.ts";
 
@@ -10,7 +11,7 @@ const LOW_HIP = HIP_HEIGHT - (STAND_HEIGHT - CROUCH_HEIGHT);
 /** Small weapons are drawn a little larger than life, so that they can be told apart from afar. */
 const WEAPON_SCALE: Record<number, number> = {
   [Arm.RIFLE]: 0.85, [Arm.PISTOL]: 1.05, [Arm.KNIFE]: 1.15, [Arm.GRENADE]: 1.3, [Arm.SHOTGUN]: 0.9, [Arm.SNIPER]: 0.85,
-  [Arm.LAUNCHER]: 0.95, [Arm.SMG]: 1, [Arm.HAMMER]: 1.15, [Arm.SMOKE]: 1.3, [Arm.KATANA]: 1.05,
+  [Arm.LAUNCHER]: 0.95, [Arm.SMG]: 1, [Arm.HAMMER]: 1.15, [Arm.SMOKE]: 1.3, [Arm.KATANA]: 1.05, [Arm.MEDKIT]: 1.2,
 };
 const DISTANT_INK = 0.5;
 const STRIDE = 0.4;
@@ -33,6 +34,7 @@ const HOLDS: Record<number, Hold> = {
   [Arm.SMG]: { weapon: v(0.1, -0.06, -0.3), turn: new THREE.Euler(), right: v(0.11, -0.13, -0.28), left: v(0.07, -0.12, -0.46) },
   [Arm.HAMMER]: { weapon: v(0.26, -0.12, -0.36), turn: new THREE.Euler(1, 0.15, 0), right: v(0.26, -0.14, -0.33), left: v(-0.24, -0.24, -0.24) },
   [Arm.KATANA]: { weapon: v(0.26, -0.12, -0.36), turn: new THREE.Euler(0.8, 0.2, 0), right: v(0.26, -0.14, -0.33), left: v(-0.24, -0.24, -0.24) },
+  [Arm.MEDKIT]: { weapon: v(0.05, -0.16, -0.36), turn: new THREE.Euler(0.3, 0, 0), right: v(0.15, -0.16, -0.34), left: v(-0.08, -0.17, -0.34) },
   [Arm.SMOKE]: { weapon: v(0.28, 0.02, -0.34), turn: new THREE.Euler(), right: v(0.29, -0.03, -0.31), left: v(-0.24, -0.2, -0.3) },
 };
 
@@ -76,6 +78,7 @@ export class Avatar {
   private readonly legs: [Limb, Limb];
   private readonly hands: [Limb, Limb];
   private readonly weapons = WEAPONS.map((_, arm) => createWeapon(arm, DISTANT_INK).root);
+  private readonly armor = ARMORS.map((_, armor) => armorPlates(armor));
   private readonly flash = createFlash(0.17, 77);
   private readonly feet = [v(-0.13, 0, 0), v(0.13, 0, 0)] as const;
   private stride = 0;
@@ -104,6 +107,7 @@ export class Avatar {
     });
     this.arms.add(this.flash);
     this.torso.add(parts.body.clone(), this.head, this.arms);
+    for (const plates of this.armor) { if (plates) { this.torso.add(plates); } }
     this.figure.add(this.torso);
     this.root.add(this.figure);
   }
@@ -117,6 +121,7 @@ export class Avatar {
     const ease = (from: number, to: number, rate: number) => from + (to - from) * (1 - Math.exp(-rate * dt));
     this.root.position.set(p.x, p.y, p.z);
     this.root.rotation.y = p.yaw;
+    this.armor.forEach((plates, i) => { if (plates) { plates.visible = i === p.armor; } });
 
     const low = (STAND_HEIGHT - p.height) / (STAND_HEIGHT - CROUCH_HEIGHT);
     const speed = Math.hypot(p.forward, p.right);

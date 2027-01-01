@@ -1,10 +1,11 @@
 import { describe, expect, test } from "vitest";
+import { absorbed, Armor } from "../src/shared/armor.ts";
 import { Button } from "../src/shared/buttons.ts";
 import { resolveShots } from "../src/shared/combat.ts";
 import { MAX_HP, STAND_HEIGHT, WALK_SPEED } from "../src/shared/constants.ts";
 import { launchRocket, SMOKE_RADIUS, smokeBetween, stepGrenade, stepRocket, throwGrenade, type GrenadeBody } from "../src/shared/grenade.ts";
 import { armOf, freshLoadout, isScoped, stepPlayer, type Action, type SimState } from "../src/shared/player.ts";
-import { Arm, armsFor, cleanLoadout, DASH_COOLDOWN_TICKS, DASH_TICKS, DEFAULT_LOADOUT, SCOPE_TICKS, Slot, SLOT_COUNT, WEAPONS, type Loadout } from "../src/shared/weapons.ts";
+import { Arm, armsFor, cleanLoadout, DASH_COOLDOWN_TICKS, DASH_TICKS, DEFAULT_LOADOUT, HEAL_TICKS, SCOPE_TICKS, Slot, SLOT_COUNT, WEAPONS, type Loadout } from "../src/shared/weapons.ts";
 import { command, DT, FLOOR, makeBox, makePlayer } from "./helpers.ts";
 
 const carrying = (loadout: Loadout, over: Partial<SimState> = {}) => makePlayer({ ...freshLoadout(loadout), grounded: true, ...over });
@@ -30,8 +31,9 @@ describe("loadouts", () => {
   });
 
   test("a choice that does not fit its slot falls back to the standard weapon", () => {
-    expect(cleanLoadout([Arm.SNIPER, Arm.SMG, Arm.HAMMER, Arm.SMOKE])).toEqual([Arm.SNIPER, Arm.SMG, Arm.HAMMER, Arm.SMOKE]);
-    expect(cleanLoadout([Arm.GRENADE, Arm.RIFLE, 99, "9"])).toEqual(DEFAULT_LOADOUT);
+    expect(cleanLoadout([Arm.SNIPER, Arm.SMG, Arm.HAMMER, Arm.SMOKE])).toEqual([Arm.SNIPER, Arm.SMG, Arm.HAMMER, Arm.SMOKE, Armor.NONE]);
+    expect(cleanLoadout([Arm.RIFLE, Arm.PISTOL, Arm.KNIFE, Arm.MEDKIT, Armor.HEAVY])).toEqual([Arm.RIFLE, Arm.PISTOL, Arm.KNIFE, Arm.MEDKIT, Armor.HEAVY]);
+    expect(cleanLoadout([Arm.GRENADE, Arm.RIFLE, 99, "9", 7])).toEqual(DEFAULT_LOADOUT);
     for (const bad of [null, undefined, 5, "abc", {}, [NaN]]) { expect(cleanLoadout(bad)).toEqual(DEFAULT_LOADOUT); }
   });
 
@@ -194,6 +196,52 @@ describe("katana", () => {
     const frozen = { ...ready(), frozen: true };
     run(frozen, Button.AIM, 10, Slot.MELEE);
     expect(frozen.z).toBe(0);
+  });
+});
+
+describe("first-aid kit", () => {
+  const wounded = () => carrying([Arm.RIFLE, Arm.PISTOL, Arm.KNIFE, Arm.MEDKIT], { slot: Slot.UTILITY, hurt: true });
+
+  test("one press heals once after the full time, and it can be used twice", () => {
+    const s = wounded();
+    expect(run(s, Button.FIRE, 1, Slot.UTILITY)).toHaveLength(0);
+    expect(run(s, 0, HEAL_TICKS - 2, Slot.UTILITY)).toHaveLength(0);
+    expect(run(s, 0, 1, Slot.UTILITY)).toMatchObject([{ kind: "heal", arm: Arm.MEDKIT }]);
+    expect(s).toMatchObject({ utilities: 1, healing: 0 });
+    run(s, 0, 40, Slot.UTILITY);
+    expect(run(s, Button.FIRE, HEAL_TICKS, Slot.UTILITY)).toHaveLength(1);
+    run(s, 0, 40, Slot.UTILITY);
+    expect(run(s, Button.FIRE, HEAL_TICKS * 2, Slot.UTILITY)).toHaveLength(0);
+  });
+
+  test("does nothing at full HP, and changing weapons stops it without using it up", () => {
+    const healthy = { ...wounded(), hurt: false };
+    expect(run(healthy, Button.FIRE, HEAL_TICKS * 2, Slot.UTILITY)).toHaveLength(0);
+    const s = wounded();
+    run(s, Button.FIRE, 60, Slot.UTILITY);
+    expect(s.healing).toBeGreaterThan(0.3);
+    run(s, 0, 1, Slot.PRIMARY);
+    expect(s).toMatchObject({ healing: 0, utilities: 2 });
+  });
+});
+
+describe("armour", () => {
+  const walk = (armor: number) => { const s = makePlayer({ armor }); run(s, Button.FORWARD, 60); return Math.hypot(s.vx, s.vz); };
+  const slide = (armor: number) => { const s = makePlayer({ armor }); run(s, Button.FORWARD, 30); run(s, Button.FORWARD | Button.SLIDE, 1); return Math.hypot(s.vx, s.vz); };
+
+  test("without armour, movement and damage are exactly as before", () => {
+    expect(walk(Armor.NONE)).toBe(WALK_SPEED);
+    for (let damage = 0; damage <= 160; damage++) { expect(absorbed(damage, Armor.NONE)).toBe(damage); }
+  });
+
+  test("more protection costs more speed, on foot and in a slide", () => {
+    for (const speed of [walk, slide]) {
+      expect(speed(Armor.LIGHT)).toBeLessThan(speed(Armor.NONE));
+      expect(speed(Armor.HEAVY)).toBeLessThan(speed(Armor.LIGHT));
+    }
+    expect(absorbed(50, Armor.HEAVY)).toBeLessThan(absorbed(50, Armor.LIGHT));
+    expect(absorbed(50, Armor.LIGHT)).toBeLessThan(50);
+    expect([absorbed(1, Armor.HEAVY), absorbed(0, Armor.HEAVY), absorbed(20, 99)]).toEqual([1, 0, 20]);
   });
 });
 

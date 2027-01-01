@@ -61,6 +61,11 @@ function createRig(arm: number): Rig {
       weapon.root.position.set(0, -0.06, 0);
       weapon.root.rotation.set(1.15, 0, 0);
       return rig(null, at(fist.clone(), 0, 0, 0), new THREE.Vector3(0.26, -0.27, -0.58), new THREE.Euler(-0.1, 0.25, 0.05));
+    case Arm.MEDKIT:
+      // Held across, so that the cross faces the player.
+      weapon.root.rotation.set(0, Math.PI / 2, 0);
+      weapon.root.position.set(-0.06, 0.02, -0.03);
+      return rig(null, at(fist.clone(), 0.045, 0.045, 0.01), new THREE.Vector3(0.2, -0.17, -0.48), new THREE.Euler(0.1, 0.1, 0.05));
     case Arm.KATANA:
       weapon.root.position.set(0, -0.06, 0);
       weapon.root.rotation.set(1, 0, 0);
@@ -128,13 +133,15 @@ export class ViewModel {
     const rig = this.rigs[p.arm]!;
     const walk = Math.min(1, p.speed / 7) * 0.012;
     const dip = Math.sin(Math.PI * p.reloading);
+    // Brings the kit to the middle and rubs it in.
+    const mend = Math.min(1, p.healing * 8);
     const strike = p.arm === Arm.KNIFE || p.arm === Arm.KATANA ? this.swing : 0;
     const smash = p.arm === Arm.HAMMER ? this.swing : 0;
-    const thrown = WEAPONS[p.arm]!.kind === "grenade";
+    const thrown = ["grenade", "heal"].includes(WEAPONS[p.arm]!.kind);
     const toss = thrown ? this.swing : 0;
     this.holder.position.set(
-      rig.rest.x + Math.sin(this.bob) * walk - this.sway.x - strike * 0.26 - smash * 0.14,
-      rig.rest.y + Math.abs(Math.cos(this.bob)) * walk + this.sway.y - this.draw * 0.3 - dip * 0.05 + toss * 0.12 + strike * 0.05 + smash * 0.06,
+      rig.rest.x + Math.sin(this.bob) * walk - this.sway.x - mend * 0.16 - strike * 0.26 - smash * 0.14,
+      rig.rest.y + Math.abs(Math.cos(this.bob)) * walk + this.sway.y - this.draw * 0.3 - dip * 0.05 - mend * (0.01 + 0.012 * Math.sin(p.healing * 60)) + toss * 0.12 + strike * 0.05 + smash * 0.06,
       rig.rest.z + this.kick * 0.05 - strike * 0.12 - toss * 0.16 - smash * 0.1,
     );
     this.holder.rotation.set(

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { ARENA, ARENA_HALF_X, ARENA_HALF_Z, SPAWNS } from "../src/shared/arena.ts";
+import { absorbed, Armor } from "../src/shared/armor.ts";
 import { Button, has } from "../src/shared/buttons.ts";
 import { blastDamage, resolveShots } from "../src/shared/combat.ts";
 import { overlapsAny } from "../src/shared/collision.ts";
@@ -9,7 +10,7 @@ import {
 } from "../src/shared/grenade.ts";
 import { armedWith, stepPlayer, type SimState } from "../src/shared/player.ts";
 import type { Vec3 } from "../src/shared/vec.ts";
-import { Arm, armsFor, DEFAULT_LOADOUT, Slot, WEAPONS, type Loadout } from "../src/shared/weapons.ts";
+import { Arm, armsFor, DEFAULT_LOADOUT, HEAL_AMOUNT, Slot, WEAPONS, type Loadout } from "../src/shared/weapons.ts";
 import { randomLoadout } from "../src/server/bot/loadouts.ts";
 import { BotBrain, PATROL } from "../src/server/bot/BotBrain.ts";
 import { NavGrid } from "../src/server/bot/NavGrid.ts";
@@ -25,6 +26,11 @@ const brainFor = (level: BotLevel, seed = 5) => new BotBrain(SKILLS[level], nav,
 function duel(levels: [BotLevel, BotLevel], seed: number, loadouts: [Loadout, Loadout] = [DEFAULT_LOADOUT, DEFAULT_LOADOUT]) {
   const bodies = [0, 1].map((i) => makePlayer({ ...SPAWNS[i as 0 | 1], ...armedWith(loadouts[i]!) })) as [SimState, SimState];
   const hp: [number, number] = [MAX_HP, MAX_HP];
+  const hurt = (i: 0 | 1, damage: number) => {
+    if (damage <= 0) { return; }
+    hp[i] -= absorbed(damage, bodies[i].armor);
+    Object.assign(bodies[i], { hurt: true, healing: 0 });
+  };
   const brains = levels.map((l, i) => {
     const b = brainFor(l, seed * 2 + i + 1);
     b.startRound(SPAWNS[i as 0 | 1].yaw, SPAWNS[(1 - i) as 0 | 1]);
@@ -36,21 +42,22 @@ function duel(levels: [BotLevel, BotLevel], seed: number, loadouts: [Loadout, Lo
   for (let tick = 0; tick < 90 * 60; tick++) {
     for (const i of [0, 1] as const) {
       const foe = bodies[(1 - i) as 0 | 1];
-      const cmd = brains[i]!.think(bodies[i], foe, smokes);
+      const cmd = brains[i]!.think(bodies[i], foe, smokes, hp[i]);
       const action = stepPlayer(bodies[i], cmd, DT, ARENA);
       if (!action) { continue; }
       used.add(action.arm);
       if (action.kind === "grenade") { flying.push({ arm: action.arm, owner: i, body: throwGrenade(bodies[i], cmd.yaw, cmd.pitch, action.arm) }); continue; }
+      if (action.kind === "heal") { hp[i] = Math.min(MAX_HP, hp[i] + HEAL_AMOUNT); bodies[i].hurt = hp[i] < MAX_HP; continue; }
       brains[1 - i]!.hear(bodies[i]);
       if (action.kind === "rocket") { flying.push({ arm: action.arm, owner: i, body: launchRocket(bodies[i], cmd.yaw, cmd.pitch) }); continue; }
-      hp[(1 - i) as 0 | 1] -= resolveShots(bodies[i], cmd.yaw, cmd.pitch, action, foe, ARENA).reduce((sum, r) => sum + r.damage, 0);
+      hurt((1 - i) as 0 | 1, resolveShots(bodies[i], cmd.yaw, cmd.pitch, action, foe, ARENA).reduce((sum, r) => sum + r.damage, 0));
     }
     flying = flying.map((f) => ({ ...f, body: f.arm === Arm.LAUNCHER ? stepRocket(f.body, DT, bodies[(1 - f.owner) as 0 | 1], ARENA) : stepGrenade(f.body, DT, ARENA) }));
     for (const { arm, owner, body } of flying.filter((f) => f.body.fuse <= 0)) {
       if (arm === Arm.SMOKE) { smokes.push({ x: body.x, y: body.y, z: body.z, ticks: SMOKE_TICKS }); }
       if (arm !== Arm.LAUNCHER) { continue; }
       for (const i of [0, 1] as const) {
-        hp[i] -= blastDamage(body, bodies[i], ROCKET_BLAST_RADIUS, WEAPONS[arm]!.damage, ARENA) * (i === owner ? SELF_DAMAGE_SCALE : 1);
+        hurt(i, blastDamage(body, bodies[i], ROCKET_BLAST_RADIUS, WEAPONS[arm]!.damage, ARENA) * (i === owner ? SELF_DAMAGE_SCALE : 1));
       }
     }
     flying = flying.filter((f) => f.body.fuse > 0);
@@ -180,6 +187,9 @@ describe("the whole arsenal", () => {
   const kits: [string, Loadout][] = [
     ...armsFor(Slot.PRIMARY).map((arm): [string, Loadout] => [WEAPONS[arm]!.label, [arm, standard[1], standard[2], standard[3]]]),
     ["기관단총", [Arm.RIFLE, Arm.SMG, Arm.KNIFE, Arm.GRENADE]],
+    ["회복 키트", [Arm.RIFLE, Arm.PISTOL, Arm.KNIFE, Arm.MEDKIT]],
+    ["경량 방어구", [Arm.RIFLE, Arm.PISTOL, Arm.KNIFE, Arm.GRENADE, Armor.LIGHT]],
+    ["중량 방어구", [Arm.RIFLE, Arm.PISTOL, Arm.KNIFE, Arm.GRENADE, Armor.HEAVY]],
     ["돌진검", [Arm.RIFLE, Arm.PISTOL, Arm.KATANA, Arm.GRENADE]],
     ["로켓 발사기, 기관단총, 망치, 연막탄", [Arm.LAUNCHER, Arm.SMG, Arm.HAMMER, Arm.SMOKE]],
   ];
@@ -202,7 +212,7 @@ describe("the whole arsenal", () => {
     const rounds = Array.from({ length: ROUNDS * 2 }, (_, i) => duel(["hard", "easy"], i + 1, [randomLoadout(random), randomLoadout(random)]));
     const used = new Set(rounds.flatMap((r) => [...r.used]));
     console.log(`hard vs easy, random kits: ${rounds.filter((r) => r.winner === 0).length}/${rounds.length}`);
-    expect([...used].sort((a, b) => a - b)).toEqual(expect.arrayContaining([Slot.PRIMARY, Slot.SECONDARY, Slot.UTILITY].flatMap(armsFor)));
+    expect([...used].sort((a, b) => a - b)).toEqual(expect.arrayContaining([Slot.PRIMARY, Slot.SECONDARY, Slot.UTILITY].flatMap(armsFor).filter((arm) => arm !== Arm.SMOKE)));
     expect(rounds.filter((r) => r.winner === 0).length).toBeGreaterThan(rounds.length * 0.65);
   });
 
@@ -237,6 +247,24 @@ describe("the whole arsenal", () => {
     expect(choice([Arm.LAUNCHER, Arm.SMG, Arm.KNIFE, Arm.GRENADE], 9)).toBe(Slot.PRIMARY);
     expect(choice([Arm.SHOTGUN, Arm.PISTOL, Arm.KNIFE, Arm.GRENADE], 1.5)).toBe(Slot.PRIMARY);
     expect(choice([Arm.SHOTGUN, Arm.PISTOL, Arm.KNIFE, Arm.GRENADE], 15)).toBe(Slot.SECONDARY);
+  });
+
+  test("covers an empty main weapon with smoke, and heals only once it has lost sight", () => {
+    const brain = brainFor("normal");
+    brain.startRound(0, SPAWNS[1]);
+    const smoker = makePlayer({ x: -19, z: 4, ...armedWith([Arm.RIFLE, Arm.PISTOL, Arm.KNIFE, Arm.SMOKE]), primaryAmmo: 0 });
+    const foe = makePlayer({ x: -19, z: -6 });
+    let thrown = false;
+    for (let i = 0; i < 120; i++) { thrown ||= stepPlayer(smoker, brain.think(smoker, foe), DT, ARENA)?.arm === Arm.SMOKE; }
+    expect(thrown).toBe(true);
+
+    const medic = brainFor("easy");
+    medic.startRound(0, SPAWNS[1]);
+    const body = makePlayer({ x: -19, z: 4, ...armedWith([Arm.RIFLE, Arm.PISTOL, Arm.KNIFE, Arm.MEDKIT]), hurt: true });
+    for (let i = 0; i < 60; i++) { expect(medic.think(body, foe, [], 30).slot).not.toBe(Slot.UTILITY); }
+    let healed = false;
+    for (let i = 0; i < 240; i++) { healed ||= stepPlayer(body, medic.think(body, null, [], 30), DT, ARENA)?.kind === "heal"; }
+    expect(healed).toBe(true);
   });
 
   test("loses sight of someone behind smoke, and finds them again once it clears", () => {

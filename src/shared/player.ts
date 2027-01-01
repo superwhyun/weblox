@@ -1,4 +1,5 @@
 import type { Box } from "./arena.ts";
+import { Armor, armorOf } from "./armor.ts";
 import { Button, has } from "./buttons.ts";
 import {
   AIR_ACCEL, CROUCH_HEIGHT, CROUCH_SPEED, EYE_OFFSET, GRAVITY, GROUND_ACCEL, JUMP_SPEED, MAX_FALL_SPEED,
@@ -8,7 +9,7 @@ import {
 import { moveAxis, overlapsAny } from "./collision.ts";
 import type { Vec3 } from "./vec.ts";
 import {
-  Arm, DASH_COOLDOWN_TICKS, DASH_SPEED, DASH_TICKS, DEFAULT_LOADOUT, SCOPE_TICKS, Slot, SLOT_COUNT, SWITCH_TICKS, WEAPONS, type Loadout, type WeaponSpec,
+  Arm, ARMOR_SLOT, DASH_COOLDOWN_TICKS, DASH_SPEED, DASH_TICKS, DEFAULT_LOADOUT, HEAL_TICKS, SCOPE_TICKS, Slot, SLOT_COUNT, SWITCH_TICKS, WEAPONS, type Loadout, type WeaponSpec,
 } from "./weapons.ts";
 
 /** Everything the shared step reads or writes. Structural, so it fits both the schema and a plain copy. */
@@ -31,6 +32,12 @@ export interface SimState extends Vec3 {
   secondaryAmmo: number;
   utilities: number;
   scopeTicks: number;
+  /** Index into ARMORS. */
+  armor: number;
+  /** Below full HP. Kept by the server, because the step never sees HP itself. */
+  hurt: boolean;
+  /** Progress of a first-aid kit from 0 to 1. */
+  healing: number;
   dashTicks: number;
   dashCooldown: number;
   dashLatch: boolean;
@@ -44,7 +51,7 @@ export interface SimState extends Vec3 {
 export const SIM_FIELDS = [
   "x", "y", "z", "vx", "vy", "vz", "height", "grounded", "slideTicks", "slideCooldown", "slideLatch",
   "alive", "frozen", "slot", "primary", "secondary", "melee", "utility",
-  "primaryAmmo", "secondaryAmmo", "utilities", "scopeTicks", "dashTicks", "dashCooldown", "dashLatch", "cooldown", "reloadTicks",
+  "primaryAmmo", "secondaryAmmo", "utilities", "scopeTicks", "armor", "hurt", "healing", "dashTicks", "dashCooldown", "dashLatch", "cooldown", "reloadTicks",
   "triggerLatch", "shotSeq",
 ] as const satisfies readonly (keyof SimState)[];
 
@@ -58,7 +65,8 @@ export const eyeOf = (s: Vec3 & { height: number }): Vec3 =>
 /** Full weapons for a loadout. */
 export const armedWith = (loadout: Loadout) => ({
   primary: loadout[Slot.PRIMARY], secondary: loadout[Slot.SECONDARY], melee: loadout[Slot.MELEE], utility: loadout[Slot.UTILITY],
-  primaryAmmo: WEAPONS[loadout[Slot.PRIMARY]]!.magazine, secondaryAmmo: WEAPONS[loadout[Slot.SECONDARY]]!.magazine, utilities: 1,
+  primaryAmmo: WEAPONS[loadout[Slot.PRIMARY]]!.magazine, secondaryAmmo: WEAPONS[loadout[Slot.SECONDARY]]!.magazine, utilities: WEAPONS[loadout[Slot.UTILITY]]!.magazine,
+  armor: loadout[ARMOR_SLOT] ?? Armor.NONE, hurt: false, healing: 0,
   scopeTicks: 0, dashTicks: 0, dashCooldown: 0, dashLatch: false, cooldown: 0, reloadTicks: 0, triggerLatch: false,
 });
 
@@ -95,7 +103,7 @@ function stepMovement(s: SimState, cmd: Command, dt: number, boxes: readonly Box
     s.vx *= drag;
     s.vz *= drag;
   } else {
-    accelerate(s, buttons, cmd.yaw, s.height < STAND_HEIGHT ? CROUCH_SPEED : WALK_SPEED, dt);
+    accelerate(s, buttons, cmd.yaw, (s.height < STAND_HEIGHT ? CROUCH_SPEED : WALK_SPEED) * armorOf(s.armor).speed, dt);
   }
 
   const wasGrounded = s.grounded;
@@ -115,7 +123,7 @@ function stepMovement(s: SimState, cmd: Command, dt: number, boxes: readonly Box
 function updateDash(s: SimState, held: boolean, yaw: number): void {
   if (s.dashCooldown > 0) { s.dashCooldown--; }
   if (s.dashTicks > 0 && --s.dashTicks === 0) {
-    const keep = Math.min(1, WALK_SPEED / Math.max(Math.hypot(s.vx, s.vz), 0.01));
+    const keep = Math.min(1, (WALK_SPEED * armorOf(s.armor).speed) / Math.max(Math.hypot(s.vx, s.vz), 0.01));
     s.vx *= keep;
     s.vz *= keep;
   }
@@ -123,8 +131,9 @@ function updateDash(s: SimState, held: boolean, yaw: number): void {
   s.dashLatch = held;
   if (!pressed || armOf(s) !== Arm.KATANA || s.dashCooldown > 0) { return; }
   if (s.slideTicks > 0) { endSlide(s); }
-  s.vx = -Math.sin(yaw) * DASH_SPEED;
-  s.vz = -Math.cos(yaw) * DASH_SPEED;
+  const speed = DASH_SPEED * armorOf(s.armor).speed;
+  s.vx = -Math.sin(yaw) * speed;
+  s.vz = -Math.cos(yaw) * speed;
   s.dashTicks = DASH_TICKS;
   s.dashCooldown = DASH_COOLDOWN_TICKS;
 }
@@ -148,7 +157,7 @@ function updateSlide(s: SimState, held: boolean): void {
   if (!held || s.slideLatch || !s.grounded || s.slideCooldown > 0) { return; }
   s.slideLatch = true;
   if (speed < SLIDE_MIN_SPEED) { return; }
-  const boost = Math.max(speed, SLIDE_SPEED) / speed;
+  const boost = Math.max(speed, SLIDE_SPEED * armorOf(s.armor).speed) / speed;
   s.vx *= boost;
   s.vz *= boost;
   s.slideTicks = SLIDE_TICKS;
@@ -227,7 +236,7 @@ function moveVertical(s: SimState, dt: number, snapDown: boolean, boxes: readonl
 export const ammoOf = (s: SimState, slot: number): number =>
   slot === Slot.PRIMARY ? s.primaryAmmo : slot === Slot.SECONDARY ? s.secondaryAmmo : slot === Slot.UTILITY ? s.utilities : 0;
 
-export const loadoutOf = (s: SimState): Loadout => [s.primary, s.secondary, s.melee, s.utility];
+export const loadoutOf = (s: SimState): Loadout => [s.primary, s.secondary, s.melee, s.utility, s.armor];
 /** Index of the weapon in hand. */
 export const armOf = (s: SimState): number => loadoutOf(s)[s.slot] ?? s.primary;
 /** True once the sight of the weapon in hand is at the eye. */
@@ -245,6 +254,7 @@ function stepWeapons(s: SimState, cmd: Command): Action | null {
     s.slot = cmd.slot;
     s.reloadTicks = 0;
     s.scopeTicks = 0;
+    s.healing = 0;
     s.cooldown = Math.max(s.cooldown, SWITCH_TICKS);
   }
   const arm = armOf(s);
@@ -260,6 +270,7 @@ function stepWeapons(s: SimState, cmd: Command): Action | null {
   const trigger = has(cmd.buttons, Button.FIRE);
   const pressed = trigger && (weapon.automatic || !s.triggerLatch);
   if (!trigger) { s.triggerLatch = false; }
+  if (weapon.kind === "heal") { return stepHealing(s, arm, pressed); }
   if (s.frozen || s.reloadTicks > 0) { return null; }
 
   const ammo = ammoOf(s, s.slot);
@@ -276,4 +287,21 @@ function stepWeapons(s: SimState, cmd: Command): Action | null {
   s.cooldown = weapon.cooldownTicks;
   s.shotSeq = (s.shotSeq + 1) & 0xffff;
   return { kind: weapon.kind, arm, seq: s.shotSeq };
+}
+
+/** Goes on by itself once started. The player may walk meanwhile, but not shoot. The server adds the HP. */
+function stepHealing(s: SimState, arm: number, pressed: boolean): Action | null {
+  if (s.frozen || !s.hurt || s.utilities === 0) { s.healing = 0; return null; }
+  if (s.healing === 0) {
+    if (!pressed || s.cooldown > 0) { return null; }
+    s.triggerLatch = true;
+  }
+  // Counted in whole ticks, so that adding up fractions cannot make it a tick late.
+  const done = Math.round(s.healing * HEAL_TICKS) + 1;
+  s.healing = done / HEAL_TICKS;
+  if (done < HEAL_TICKS) { return null; }
+  s.healing = 0;
+  s.utilities--;
+  s.cooldown = WEAPONS[arm]!.cooldownTicks;
+  return { kind: "heal", arm, seq: s.shotSeq };
 }

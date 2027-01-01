@@ -138,6 +138,14 @@ export function katana(ink: number): THREE.Group {
   return w.slab("gunYellow", box(-18.4, -15.6, -2.2, 1.9), 3.2, 0.5).finish();
 }
 
+/** A white box with a green cross on both faces. */
+export function medkit(ink: number): THREE.Group {
+  const w = new Workbench(ink);
+  w.slab("white", box(-8, 8, -6, 6), 8, 1.3).slab("grenade", box(-8.3, 8.3, -0.6, 0.6), 8.3, 0.2, { outline: 1.2 });
+  w.slab("grenade", [[-1.4, -4.4], [1.4, -4.4], [1.4, -1.4], [4.4, -1.4], [4.4, 1.4], [1.4, 1.4], [1.4, 4.4], [-1.4, 4.4], [-1.4, 1.4], [-4.4, 1.4], [-4.4, -1.4], [-1.4, -1.4]], 9, 0.2, { outline: 1.5 });
+  return w.slab("gunDark", [[-4, 5.4], [-3, 8.4], [3, 8.4], [4, 5.4], [2.6, 5.4], [2, 7.2], [-2, 7.2], [-2.6, 5.4]], 2, 0.3).finish();
+}
+
 /** A can instead of an egg, so that it is never mistaken for the grenade. */
 export function smokeModel(ink: number): THREE.Group {
   const can = (radius: number, height: number, y: number) => new THREE.CylinderGeometry(radius, radius, height, 18).toNonIndexed().translate(0, y, 0);

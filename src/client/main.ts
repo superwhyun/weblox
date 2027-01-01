@@ -3,6 +3,7 @@ import "./style.css";
 import { CloseCode } from "@colyseus/sdk";
 import { BOT_ID, BOT_LABELS, BOT_LEVELS } from "../shared/bots.ts";
 import { isContested, newMatch, type Phase } from "../shared/match.ts";
+import { ARMOR_SLOT } from "../shared/weapons.ts";
 import { signIn, type Identity } from "./account.ts";
 import { Controls } from "./controls.ts";
 import { Game } from "./game.ts";
@@ -25,7 +26,7 @@ const view: GameView = new ThreeView(canvas);
 const controls = new Controls(canvas);
 const sound = new Sound();
 const hud = new Hud();
-const loadout = new LoadoutPanel(byId("menu"), (arm) => view.picture(arm));
+const loadout = new LoadoutPanel(byId("menu"), (slot, choice) => (slot === ARMOR_SLOT ? view.armorPicture(choice) : view.picture(choice)));
 const ranking = new RankingPanel(byId("menu"), byId("hud"));
 let game: Game | null = null;
 

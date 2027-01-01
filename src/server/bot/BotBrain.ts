@@ -2,11 +2,11 @@ import type { Box } from "../../shared/arena.ts";
 import { Button } from "../../shared/buttons.ts";
 import { rayWorld } from "../../shared/collision.ts";
 import type { TargetPose } from "../../shared/combat.ts";
-import { GRAVITY, TICK_RATE } from "../../shared/constants.ts";
+import { GRAVITY, MAX_HP, TICK_RATE } from "../../shared/constants.ts";
 import { ROCKET_SPEED, smokeBetween, THROW_LIFT, THROW_SPEED } from "../../shared/grenade.ts";
 import { ammoOf, eyeOf, isScoped, loadoutOf, type Command, type SimState } from "../../shared/player.ts";
 import { directionFrom, type Vec3 } from "../../shared/vec.ts";
-import { Arm, Slot, WEAPONS } from "../../shared/weapons.ts";
+import { Arm, HEAL_AMOUNT, Slot, WEAPONS } from "../../shared/weapons.ts";
 import type { NavGrid } from "./NavGrid.ts";
 import type { Skill } from "./skills.ts";
 
@@ -43,6 +43,8 @@ const DASH_MIN = 3.2;
 const DASH_MAX = 6.5;
 /** Time the bot gives a dash attack before it goes back to its guns. */
 const CHARGE_TICKS = Math.round(0.9 * TICK_RATE);
+/** Time without seeing the opponent before the bot dares to use a first-aid kit. */
+const SAFE_TICKS = Math.round(0.6 * TICK_RATE);
 const SMOKE_MIN = 6;
 const SMOKE_MAX = 22;
 const MEMORY_TICKS = 5 * TICK_RATE;
@@ -133,7 +135,7 @@ export class BotBrain {
     this.repathIn = 0;
   }
 
-  think(self: SimState, foe: Foe | null, smokes: readonly Vec3[] = []): Command {
+  think(self: SimState, foe: Foe | null, smokes: readonly Vec3[] = [], hp = MAX_HP): Command {
     this.smokes = smokes;
     const visible = foe !== null && foe.alive && this.canSee(self, foe);
     if (visible) {
@@ -144,6 +146,7 @@ export class BotBrain {
     }
     this.seenTicks = 0;
     this.lostTicks++;
+    if (this.shouldHeal(self, hp)) { return this.heal(self); }
     return this.shouldThrow(self) ? this.throwGrenade(self) : this.search(self);
   }
 
@@ -306,6 +309,18 @@ export class BotBrain {
 
   private throwGrenade(self: SimState): Command {
     return this.lob(self, this.lastKnown!, flat(self, this.lastKnown!));
+  }
+
+  /** Only when nothing of it would go to waste. Seeing the opponent ends it, because fighting needs a weapon in hand. */
+  private shouldHeal(self: SimState, hp: number): boolean {
+    return self.utility === Arm.MEDKIT && self.utilities > 0 && !self.frozen && hp <= MAX_HP - HEAL_AMOUNT && this.lostTicks > SAFE_TICKS;
+  }
+
+  /** Stays put and keeps an eye on where the opponent was last. */
+  private heal(self: SimState): Command {
+    if (this.lastKnown) { this.turnTo(yawTo(self, this.lastKnown), 0); }
+    const start = self.slot === Slot.UTILITY && self.healing === 0 && !self.triggerLatch;
+    return this.command(start ? Button.FIRE : 0, Slot.UTILITY);
   }
 
   /** Smoke covers the moment when the main weapon has run dry. The launcher is dry after every shot, so there the other gun counts too. */
