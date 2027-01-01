@@ -1,5 +1,6 @@
 import "./wallet.css";
 import type { AccountSummary } from "../../shared/accounts.ts";
+import { BOT_LABELS } from "../../shared/bots.ts";
 import { coins, REWARD_RULES, type RewardRow, type RewardStatus, type WalletResponse } from "../../shared/rewards.ts";
 import { fetchWallet, loginWithWallet, logoutWallet, RequestError } from "../account.ts";
 import { make } from "../dom.ts";
@@ -8,7 +9,7 @@ import { explainWalletError, watchWallets, type Wallet } from "./providers.ts";
 const STATUS: Record<RewardStatus, string> = {
   pending: "보내는 중", accepted: "확정 대기", paid: "지급 완료", failed: "지급 실패",
 };
-const RULES = `2인 대전에서 이기면 ${coins(REWARD_RULES.microsPerWin)} CGC. 하루 ${REWARD_RULES.winsPerDay}번, 같은 상대는 하루 ${REWARD_RULES.winsPerOpponentPerDay}번까지.`;
+const RULES = `사람이나 AI ${BOT_LABELS[REWARD_RULES.botLevel]}을 이기면 ${coins(REWARD_RULES.microsPerWin)} CGC. 하루 ${REWARD_RULES.winsPerDay}번까지이며, 같은 사람은 하루 ${REWARD_RULES.winsPerOpponentPerDay}번만 인정한다.`;
 const NOT_YET = "보상 지급은 아직 준비 중이다.";
 const FORBIDDEN = 403;
 const TOO_MANY_REQUESTS = 429;

@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { AccountSummary, RankRow } from "../../shared/accounts.ts";
 import type { RewardNote } from "../../shared/rewards.ts";
-import { REWARD_SCHEMA, RewardLedger } from "../rewards/RewardLedger.ts";
+import { BOT_REWARD_SCHEMA, REWARD_SCHEMA, RewardLedger } from "../rewards/RewardLedger.ts";
 import { eloGain, START_RATING } from "./elo.ts";
 
 export interface Account {
@@ -61,7 +61,7 @@ const WALLET_SCHEMA = `
   ${REWARD_SCHEMA}
 `;
 /** Each step brings the database from the version before it to the next. Only ever add to the end. */
-const MIGRATIONS = [FIRST_SCHEMA, WALLET_SCHEMA];
+const MIGRATIONS = [FIRST_SCHEMA, WALLET_SCHEMA, BOT_REWARD_SCHEMA];
 const COLUMNS = "a.id, a.tag, a.name, a.rating, a.wins, a.losses";
 
 /** Only the hash is stored, so a leaked database does not let anyone sign in. */
@@ -137,9 +137,16 @@ export class AccountStore {
         .run(result.winnerId, result.loserId, result.winnerScore, result.loserScore, Number(result.forfeit), points, now);
       const saved = { points, winner: this.require(result.winnerId), loser: this.require(result.loserId) };
       if (!this.rewardsOn) { return saved; }
-      const wallet = this.walletOf(result.winnerId);
-      return { ...saved, reward: this.rewards.grant({ ...result, matchId: Number(lastInsertRowid), wallet }, now) };
+      const { winnerId, loserId, winnerScore } = result;
+      const match = { id: Number(lastInsertRowid), loserId, winnerScore };
+      return { ...saved, reward: this.rewards.grant({ winnerId, wallet: this.walletOf(winnerId), match }, now) };
     });
+  }
+
+  /** A win against the computer changes no points. Null while rewards are switched off. */
+  rewardBotWin(winnerId: number, now = Date.now()): RewardNote | null {
+    if (!this.rewardsOn) { return null; }
+    return this.transaction(() => this.rewards.grant({ winnerId, wallet: this.walletOf(winnerId), match: null }, now));
   }
 
   /** The best players who have finished at least one ranked match. Equal ratings share a rank. */

@@ -19,12 +19,36 @@ export const REWARD_SCHEMA = `
   CREATE INDEX rewards_by_time ON rewards (created_at);
   CREATE INDEX rewards_open ON rewards (status) WHERE status IN ('pending', 'accepted');
 `;
+/** Wins against the computer have no match record and no opponent, so both columns may now be empty. */
+export const BOT_REWARD_SCHEMA = `
+  CREATE TABLE new_rewards (
+    ref TEXT PRIMARY KEY,
+    match_id INTEGER UNIQUE REFERENCES matches (id),
+    account_id INTEGER NOT NULL REFERENCES accounts (id),
+    opponent_id INTEGER REFERENCES accounts (id),
+    wallet TEXT NOT NULL,
+    micros INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    operation_id TEXT,
+    error TEXT,
+    created_at INTEGER NOT NULL,
+    CHECK ((match_id IS NULL) = (opponent_id IS NULL))
+  ) STRICT;
+  INSERT INTO new_rewards (ref, match_id, account_id, opponent_id, wallet, micros, status, operation_id, error, created_at)
+    SELECT ref, match_id, account_id, opponent_id, wallet, micros, status, operation_id, error, created_at FROM rewards ORDER BY rowid;
+  DROP TABLE rewards;
+  ALTER TABLE new_rewards RENAME TO rewards;
+  CREATE INDEX rewards_by_account ON rewards (account_id, created_at);
+  CREATE INDEX rewards_by_time ON rewards (created_at);
+  CREATE INDEX rewards_open ON rewards (status) WHERE status IN ('pending', 'accepted');
+`;
 const DAY_MS = 86_400_000;
 /** The daily limits start over at midnight in Korea, which has no summer time. */
 const KOREA_OFFSET_MS = 9 * 3_600_000;
 const SHOWN = 3;
 
-export interface Win { matchId: number; winnerId: number; loserId: number; winnerScore: number; wallet: string | null; }
+/** `match` is null for a win against the computer. */
+export interface Win { winnerId: number; wallet: string | null; match: { id: number; loserId: number; winnerScore: number } | null; }
 /** What is sent to the reward server. It never changes, so that sending it again cannot pay twice. */
 export interface OpenReward { ref: string; wallet: string; micros: number; operationId: string | null; }
 
@@ -34,16 +58,16 @@ export const startOfDay = (now: number): number => Math.floor((now + KOREA_OFFSE
 export class RewardLedger {
   constructor(private readonly db: DatabaseSync) {}
 
-  /** Call inside the transaction that saves the match. */
-  grant(win: Win, now: number): RewardNote {
-    if (win.winnerScore < REWARD_RULES.minRoundsWon) { return { reason: "tooShort" }; }
-    if (win.wallet === null) { return { reason: "noWallet" }; }
+  /** Call inside a transaction, the one that saves the match if there is one. */
+  grant({ winnerId, wallet, match }: Win, now: number): RewardNote {
+    if (match && match.winnerScore < REWARD_RULES.minRoundsWon) { return { reason: "tooShort" }; }
+    if (wallet === null) { return { reason: "noWallet" }; }
     const since = startOfDay(now);
     const mine = this.db.prepare(`
-      SELECT COUNT(*) AS wins, COALESCE(SUM(opponent_id = ?), 0) AS same FROM rewards WHERE account_id = ? AND created_at >= ?`)
-      .get(win.loserId, win.winnerId, since) as { wins: number; same: number };
+      SELECT COUNT(*) AS wins, COALESCE(SUM(opponent_id IS ?), 0) AS same FROM rewards WHERE account_id = ? AND created_at >= ?`)
+      .get(match?.loserId ?? null, winnerId, since) as { wins: number; same: number };
     if (mine.wins >= REWARD_RULES.winsPerDay) { return { reason: "dailyLimit" }; }
-    if (mine.same >= REWARD_RULES.winsPerOpponentPerDay) { return { reason: "sameOpponent" }; }
+    if (match && mine.same >= REWARD_RULES.winsPerOpponentPerDay) { return { reason: "sameOpponent" }; }
     const { spent } = this.db.prepare("SELECT COALESCE(SUM(micros), 0) AS spent FROM rewards WHERE created_at >= ?")
       .get(since) as { spent: number };
     const micros = REWARD_RULES.microsPerWin;
@@ -51,7 +75,7 @@ export class RewardLedger {
     // Random, because match numbers start over when the database is replaced.
     this.db.prepare(`
       INSERT INTO rewards (ref, match_id, account_id, opponent_id, wallet, micros, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-      .run(`win:${randomUUID()}`, win.matchId, win.winnerId, win.loserId, win.wallet, micros, now);
+      .run(`win:${randomUUID()}`, match?.id ?? null, winnerId, match?.loserId ?? null, wallet, micros, now);
     return { micros };
   }
 
