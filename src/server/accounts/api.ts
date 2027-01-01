@@ -1,24 +1,14 @@
-import express, { type ErrorRequestHandler, type Request, type Router } from "express";
+import express, { type Router } from "express";
 import { RANKING_PATH, SIGN_IN_PATH, type RankingResponse, type SignInResponse } from "../../shared/accounts.ts";
 import { cleanName } from "../names.ts";
 import type { AccountStore } from "./AccountStore.ts";
+import { onError, tokenOf } from "./http.ts";
 import { RateLimit } from "./RateLimit.ts";
 
 const TOP_COUNT = 10;
 const WINDOW_MS = 10 * 60_000;
 const NEW_ACCOUNTS_PER_WINDOW = 30;
-const BAD_REQUEST = 400;
 const TOO_MANY_REQUESTS = 429;
-const SERVER_ERROR = 500;
-
-const tokenOf = (req: Request): string => /^Bearer (\S+)$/.exec(req.get("authorization") ?? "")?.[1] ?? "";
-
-const onError: ErrorRequestHandler = (error, _req, res, _next) => {
-  const status = Number(error?.status);
-  const isClientFault = status >= BAD_REQUEST && status < SERVER_ERROR;
-  if (!isClientFault) { console.error("[accounts]", error); }
-  res.status(isClientFault ? status : SERVER_ERROR).json({ error: isClientFault ? "bad request" : "server error" });
-};
 
 export function accountApi(store: AccountStore, newAccountLimit = NEW_ACCOUNTS_PER_WINDOW): Router {
   const router = express.Router();

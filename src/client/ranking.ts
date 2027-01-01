@@ -1,6 +1,8 @@
 import "./ranking.css";
 import type { AccountSummary, RankRow, RatingMessage, UnrankedReason } from "../shared/accounts.ts";
+import { coins, type NoRewardReason, type RewardNote } from "../shared/rewards.ts";
 import { fetchRanking } from "./account.ts";
+import { make } from "./dom.ts";
 import type { DuelConnection } from "./session.ts";
 
 const UNRANKED: Record<UnrankedReason, string> = {
@@ -8,14 +10,16 @@ const UNRANKED: Record<UnrankedReason, string> = {
   guest: "계정이 없는 사람이 있어 순위에 반영하지 않았다",
   error: "서버 오류로 전적을 저장하지 못했다",
 };
+const NO_REWARD: Record<NoRewardReason, string> = {
+  noWallet: "월렛으로 로그인하면 다음 승리부터 보상을 받는다",
+  tooShort: "상대가 일찍 나가 보상은 없다",
+  sameOpponent: "이 상대에게 받을 오늘 보상은 이미 받았다",
+  dailyLimit: "오늘 받을 수 있는 보상을 모두 받았다",
+  serverLimit: "오늘 서버의 보상이 모두 나갔다",
+};
+const describeReward = (note: RewardNote): string =>
+  ("micros" in note ? `보상 ${coins(note.micros)} CGC를 보내는 중` : NO_REWARD[note.reason]);
 const RESULT_PHASES = new Set(["roundEnd", "matchEnd"]);
-
-function make<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  el.className = className;
-  el.textContent = text;
-  return el;
-}
 
 const recordOf = ({ wins, losses }: { wins: number; losses: number }): string => `${wins}승 ${losses}패`;
 
@@ -44,7 +48,8 @@ export class RankingPanel {
   private readonly list = make("ol", "rank-list");
   private readonly points = make("p", "rank-points");
 
-  constructor(menu: HTMLElement, hud: HTMLElement) {
+  /** `onResult` runs after a match between two people. */
+  constructor(menu: HTMLElement, hud: HTMLElement, private readonly onResult: () => void) {
     const panel = make("section", "ranking");
     const title = make("h2", "", "순위");
     title.id = "ranking-title";
@@ -73,8 +78,10 @@ export class RankingPanel {
       this.points.textContent = result.ranked
         ? `${result.rating}점 (${result.delta > 0 ? "+" : ""}${result.delta})`
         : UNRANKED[result.reason];
+      if (result.ranked && result.reward) { this.points.append(make("small", "", describeReward(result.reward))); }
       this.points.hidden = false;
       void this.refresh();
+      this.onResult();
     });
     room.onStateChange((state) => { if (!RESULT_PHASES.has(state.phase)) { this.points.hidden = true; } });
     room.onLeave(() => { this.points.hidden = true; });
