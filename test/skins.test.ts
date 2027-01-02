@@ -10,7 +10,7 @@ import { SkinShop } from "../src/server/skins/SkinShop.ts";
 import { WalletSkins } from "../src/server/skins/WalletSkins.ts";
 import { ROOM_NAME } from "../src/shared/constants.ts";
 import { startMatch } from "../src/shared/match.ts";
-import { cleanWantedSkins, skinCode, skinFor, skinIn, SKINNABLE, type OwnedSkins } from "../src/shared/skins.ts";
+import { cleanWantedSkin, ownedKinds, skinCode, skinFor, skinIn, SKINNABLE, wornSkin, type OwnedSkins } from "../src/shared/skins.ts";
 import { Arm, Slot, WEAPONS } from "../src/shared/weapons.ts";
 
 const WALLET = `0x${"ab".repeat(20)}`;
@@ -21,18 +21,23 @@ test("the words written into NFTs never change", () => {
   expect(Object.values(SKINNABLE).every((arm) => WEAPONS[arm]!.slot !== Slot.UTILITY)).toBe(true);
 });
 
-test("an owned skin shows by itself, and a pick counts only while it is owned", () => {
-  const owned: OwnedSkins = { [Arm.RIFLE]: ["lava", "ice"] };
-  expect(skinFor(Arm.RIFLE, owned, {})).toBe("lava");
-  expect(skinFor(Arm.RIFLE, owned, { [Arm.RIFLE]: "ice" })).toBe("ice");
-  expect(skinFor(Arm.RIFLE, owned, { [Arm.RIFLE]: null })).toBeNull();
-  expect(skinFor(Arm.RIFLE, owned, { [Arm.RIFLE]: "gold" })).toBe("lava");
-  expect(skinFor(Arm.PISTOL, owned, { [Arm.PISTOL]: "gold" })).toBeNull();
+test("one pick dresses every weapon it is owned for", () => {
+  const owned: OwnedSkins = { [Arm.RIFLE]: ["gold", "ice"], [Arm.PISTOL]: ["ice"] };
+  expect(ownedKinds(owned)).toEqual(["gold", "ice"]);
+  expect([Arm.RIFLE, Arm.PISTOL, Arm.KNIFE].map((arm) => skinFor(arm, owned, "ice"))).toEqual(["ice", "ice", null]);
+  expect([Arm.RIFLE, Arm.PISTOL].map((arm) => skinFor(arm, owned, "gold"))).toEqual(["gold", null]);
+  expect(skinFor(Arm.RIFLE, owned, null)).toBeNull();
 });
 
-test("picks are cleaned, and tools have no skin", () => {
-  expect(cleanWantedSkins({ 0: "gold", 1: null, 2: "pink", 3: "gold", 99: "ice", x: "ice" })).toEqual({ 0: "gold", 1: null });
-  for (const junk of [null, undefined, 5, "gold", []]) { expect(cleanWantedSkins(junk)).toEqual({}); }
+test("an owned skin shows by itself, and a pick counts only while it is owned", () => {
+  const owned: OwnedSkins = { [Arm.KNIFE]: ["ice"] };
+  expect([undefined, "gold", "ice", null].map((pick) => wornSkin(owned, pick as never))).toEqual(["ice", "ice", "ice", null]);
+  expect(wornSkin({}, "gold")).toBeNull();
+});
+
+test("a pick is cleaned, and tools have no skin", () => {
+  expect([cleanWantedSkin("gold"), cleanWantedSkin(null)]).toEqual(["gold", null]);
+  for (const junk of [undefined, 5, "pink", [], { 0: "gold" }]) { expect(cleanWantedSkin(junk)).toBeUndefined(); }
   const worn = { primarySkin: 1, secondarySkin: 0, meleeSkin: 3 };
   expect([0, 1, 2, 3].map((slot) => skinIn(slot, worn))).toEqual(["lava", null, "ice", null]);
 });
@@ -135,12 +140,14 @@ describe("in a room", () => {
   test("the opponent sees the skin, and only the owner of the NFT has one", async () => {
     const { room, a, b, seen } = await duel();
     await until("lava", () => seen()?.primarySkin === 1);
-    b.send("skins", { [Arm.RIFLE]: "gold" });
-    a.send("skins", { [Arm.RIFLE]: "gold" });
+    b.send("skin", "gold");
+    a.send("skin", "gold");
     await until("gold", () => seen().primarySkin === 2);
     expect(room.state.players.get(b.sessionId)!.primarySkin).toBe(0);
     a.send("loadout", [Arm.SNIPER, Arm.PISTOL, Arm.KNIFE, Arm.GRENADE, 0]);
-    await until("ice", () => seen().primary === Arm.SNIPER && seen().primarySkin === 3);
+    await until("nothing in gold", () => seen().primary === Arm.SNIPER && seen().primarySkin === 0);
+    a.send("skin", "ice");
+    await until("ice", () => seen().primarySkin === 3);
     expect([seen().secondarySkin, seen().meleeSkin]).toEqual([0, 0]);
   });
 

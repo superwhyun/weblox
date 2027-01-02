@@ -22,8 +22,8 @@ export const EVERY_WEAPON = "all";
 
 /** Skins that a player may use, by index into WEAPONS. */
 export type OwnedSkins = Readonly<Partial<Record<number, readonly SkinKey[]>>>;
-/** The player's pick for each weapon. Null means the normal look, and a missing weapon means no pick was made. */
-export type WantedSkins = Readonly<Partial<Record<number, SkinKey | null>>>;
+/** The one skin a player picked for all weapons. Null means the normal look, and undefined means no pick was made. */
+export type WantedSkin = SkinKey | null | undefined;
 
 export const SKINS_PATH = "/api/skins";
 export interface SkinsResponse { owned: OwnedSkins; }
@@ -42,23 +42,24 @@ export interface ShopResponse { url: string; offers: SkinOffer[]; }
 
 export const isSkin = (value: unknown): value is SkinKey => SKINS.some((s) => s.key === value);
 
-/** Keeps the picks that make sense, out of anything. */
-export function cleanWantedSkins(value: unknown): WantedSkins {
-  if (typeof value !== "object" || value === null) { return {}; }
-  const clean: Partial<Record<number, SkinKey | null>> = {};
-  for (const arm of Object.values(SKINNABLE)) {
-    const pick = (value as Record<number, unknown>)[arm];
-    if (pick === null || isSkin(pick)) { clean[arm] = pick; }
-  }
-  return clean;
+/** Keeps a pick that makes sense, out of anything. */
+export const cleanWantedSkin = (value: unknown): WantedSkin => (value === null || isSkin(value) ? value : undefined);
+
+/** Every skin owned for at least one weapon, in the order of SKINS. */
+export const ownedKinds = (owned: OwnedSkins): SkinKey[] =>
+  SKINS.map((s) => s.key).filter((key) => Object.values(owned).some((skins) => skins?.includes(key)));
+
+/** The skin a player wears. A skin shows without being picked, and a pick that is no longer owned does not count. */
+export function wornSkin(owned: OwnedSkins, wanted: WantedSkin): SkinKey | null {
+  if (wanted === null) { return null; }
+  const kinds = ownedKinds(owned);
+  return wanted && kinds.includes(wanted) ? wanted : kinds[0] ?? null;
 }
 
-/** The skin a weapon wears. A skin shows without being picked, and a pick that is no longer owned does not count. */
-export function skinFor(arm: number, owned: OwnedSkins, wanted: WantedSkins): SkinKey | null {
-  const mine = owned[arm] ?? [];
-  const pick = wanted[arm];
-  if (pick === null) { return null; }
-  return pick && mine.includes(pick) ? pick : mine[0] ?? null;
+/** What one weapon shows of it. An NFT for a single weapon leaves the others as they are. */
+export function skinFor(arm: number, owned: OwnedSkins, wanted: WantedSkin): SkinKey | null {
+  const worn = wornSkin(owned, wanted);
+  return worn && owned[arm]?.includes(worn) ? worn : null;
 }
 
 /** Skins travel as one number: 0 for none, otherwise the place in SKINS counted from 1. */

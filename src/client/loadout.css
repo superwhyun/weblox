@@ -19,22 +19,9 @@
 .arms-row label:has(:checked) span { background: linear-gradient(var(--sun-light) 0 34%, var(--sun) 34%); }
 .arms-row label:has(:checked) { box-shadow: 0 0 0 3px var(--sun); }
 .arms-row label:has(:focus-visible) { outline: 4px solid var(--teal); outline-offset: 2px; }
-.shelf { margin: 0 1.1rem 0.9rem; padding-bottom: 0.8rem; border-bottom: 2px solid rgb(23 20 31 / 0.18); }
-.shelf h3 { margin: 0 0 0.35rem; font: 400 1.05rem var(--display); }
-.shelf ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
-.shelf li { display: flex; flex-direction: column; overflow: hidden; text-align: center; background: var(--paper); border: 3px solid var(--ink); border-radius: 5px 10px 6px 11px; }
-.shelf img { display: block; width: 100%; height: auto; background: #dfe6ee; border-bottom: 2px solid var(--ink); }
-.shelf b { padding-top: 0.25rem; font: 400 0.84rem var(--display); }
-.shelf li span { margin-bottom: 0.25rem; font-size: 0.8rem; }
-.shelf a, .shelf em { margin-top: auto; padding: 0.35rem 0.1rem 0.3rem; font: 400 0.95rem var(--display); color: var(--ink); text-decoration: none; border-top: 2px solid var(--ink); }
-.shelf a { background: linear-gradient(var(--sun-light) 0 34%, var(--sun) 34%); }
-.shelf a:hover { background: var(--sun-light); }
-.shelf a:focus-visible { outline-offset: -4px; }
-.loadout .shelf p { margin: 0.4rem 0 0; }
-.skin-row { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.4rem 0 0.75rem; }
-.skin-row[hidden] { display: none; }
-.loadout .skin-row button { width: auto; margin: 0; padding: 0.3rem 0.7rem 0.25rem; font: 400 0.88rem var(--display); }
-.loadout .skin-row button[aria-pressed="true"] { background: linear-gradient(var(--sun-light) 0 34%, var(--sun) 34%); }
+.loadout .skins { margin-top: 0.8rem; padding-top: 0.6rem; border-top: 2px solid rgb(23 20 31 / 0.18); }
+.skins label:has(:checked)::after { content: "✓"; position: absolute; top: 3px; right: 3px; display: grid; place-items: center; width: 1.35rem; height: 1.35rem;
+  font: 900 0.9rem / 1 var(--body); color: white; background: #2fb944; border: 2px solid var(--ink); border-radius: 50%; }
 .loadout p { margin: 0.2rem 1.1rem 0; font-size: 0.8rem; color: var(--ink-soft); }
 
 /* Scope of the sniper rifle */
