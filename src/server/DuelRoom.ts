@@ -14,7 +14,7 @@ import {
 import type { ServerMessages } from "../shared/messages.ts";
 import { armedWith, freshLoadout, stepPlayer, type Action, type Command } from "../shared/player.ts";
 import { DuelState, Grenade, Player, PlayerInput, Smoke } from "../shared/schema.ts";
-import { cleanWantedSkins, skinCode, skinFor, type OwnedSkins, type WantedSkins } from "../shared/skins.ts";
+import { cleanWantedSkin, skinCode, skinFor, type OwnedSkins, type WantedSkin } from "../shared/skins.ts";
 import type { Vec3 } from "../shared/vec.ts";
 import { Arm, cleanLoadout, HEAL_AMOUNT, SLOT_COUNT, WEAPONS, type Loadout } from "../shared/weapons.ts";
 import { RankedSeats } from "./accounts/RankedSeats.ts";
@@ -72,7 +72,7 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
   /** Wallets of the players who have one, the skins found in them, and what each player picked. */
   private readonly wallets = new Map<string, string>();
   private readonly ownedSkins = new Map<string, OwnedSkins>();
-  private readonly wantedSkins = new Map<string, WantedSkins>();
+  private readonly wantedSkins = new Map<string, WantedSkin>();
   private readonly ranked = new RankedSeats(accounts);
   /** Set when the server closes the room, so that nobody is charged with leaving. */
   private closing = false;
@@ -85,8 +85,8 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
   messages = {
     rematch: (client: Client) => this.voteRematch(client.sessionId),
     loadout: (client: Client, wanted: unknown) => this.chooseLoadout(client.sessionId, cleanLoadout(wanted)),
-    skins: (client: Client, wanted: unknown) => {
-      this.wantedSkins.set(client.sessionId, cleanWantedSkins(wanted));
+    skin: (client: Client, wanted: unknown) => {
+      this.wantedSkins.set(client.sessionId, cleanWantedSkin(wanted));
       this.dress(client.sessionId);
     },
     pause: (_client: Client, on: unknown) => { this.paused = this.brain !== null && on === true; },
@@ -178,7 +178,7 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
   private dress(id: string): void {
     const player = this.state.players.get(id);
     if (!player) { return; }
-    const code = (arm: number) => skinCode(skinFor(arm, this.ownedSkins.get(id) ?? {}, this.wantedSkins.get(id) ?? {}));
+    const code = (arm: number) => skinCode(skinFor(arm, this.ownedSkins.get(id) ?? {}, this.wantedSkins.get(id)));
     player.assign({ primarySkin: code(player.primary), secondarySkin: code(player.secondary), meleeSkin: code(player.melee) });
   }
 

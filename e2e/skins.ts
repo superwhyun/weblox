@@ -45,16 +45,20 @@ async function open(): Promise<Page> {
   page.on("console", (m) => { if (/shader|webgl.*error/i.test(m.text()) && m.type() === "error") { check(`shader: ${m.text().slice(0, 300)}`, false); } });
   return page;
 }
-const skinRow = (page: Page, slot: number) => page.locator(".loadout fieldset").nth(slot).locator(".skin-row");
+const skins = (page: Page) => page.locator(".loadout .skins");
 
 try {
   const [a, b] = [await open(), await open()];
   await a.goto(BASE);
   await a.waitForSelector("#account-id");
-  await a.waitForSelector(".shelf a");
-  check("the shop shows prices, cheapest first", (await a.locator(".shelf li span").allInnerTexts()).join() === "5 CGC,10 CGC,20 CGC");
-  check("buying opens the shop page", (await a.getAttribute(".shelf a", "href"))!.endsWith("/#nfts"));
-  check("a guest sees no skins", !(await skinRow(a, 0).isVisible()));
+  await a.click("text=상점");
+  await a.waitForSelector(".shop a");
+  check("the shop shows prices, cheapest first", (await a.locator(".shop li span").allInnerTexts()).join() === "5 CGC,10 CGC,20 CGC");
+  check("buying opens the shop page", (await a.getAttribute(".shop a", "href"))!.endsWith("/#nfts"));
+  await a.screenshot({ path: `${SHOTS}skins-0-shop.png` });
+  await a.keyboard.press("Escape");
+  check("the shop closes again", await a.isHidden(".shop"));
+  check("a guest sees no skins", !(await skins(a).isVisible()));
   await a.fill("#account-id", "skinner");
   await a.fill("#account-password", crypto.randomUUID());
   await a.click('.account button:has-text("회원가입")');
@@ -67,13 +71,17 @@ try {
   const { nonce, message } = await post("/api/wallet/challenge", { address: wallet.address });
   await post("/api/wallet/login", { nonce, signature: await wallet.signMessage({ message }) });
   await a.reload();
-  await skinRow(a, 0).waitFor({ state: "visible" });
-  check("the owned skins are offered", (await skinRow(a, 0).innerText()).split(/\s+/).join() === "기본,용암,황금", await skinRow(a, 0).innerText());
+  await skins(a).waitFor({ state: "visible" });
+  check("the owned skins are offered", (await skins(a).locator("label").allInnerTexts()).join() === "기본,용암,황금,얼음", await skins(a).innerText());
+  check("a skin for one weapon says so", (await skins(a).locator("legend").innerText()).includes("돌격소총에만"), await skins(a).locator("legend").innerText());
   await a.click('.loadout label:has-text("돌진검")');
-  await skinRow(a, 2).locator("text=얼음").click();
+  await skins(a).locator("text=황금").click();
+  check("the worn skin is marked", await skins(a).locator("input:checked").inputValue() === "gold" && (await skins(a).locator("legend").innerText()).includes("모든 무기"));
   await a.screenshot({ path: `${SHOTS}skins-1-menu.png` });
+  await a.click("text=상점");
   check("an owned skin is not sold again, and the wallet to buy with is named",
-    (await a.locator(".shelf em").allInnerTexts()).join() === "보유 중" && (await a.innerText(".shelf p")).includes(wallet.address.slice(0, 6).toLowerCase()), await a.innerText(".shelf p"));
+    (await a.locator(".shop em").allInnerTexts()).join() === "보유 중" && (await a.innerText(".shop section > p:last-child")).includes(wallet.address.slice(0, 6).toLowerCase()), await a.innerText(".shop section > p:last-child"));
+  await a.click(".shop header button");
   await a.locator(".loadout").screenshot({ path: `${SHOTS}skins-2-loadout.png` });
 
   await a.click("#join");
@@ -98,19 +106,19 @@ try {
     }
     await a.waitForTimeout(1500);
   };
-  check("the shop is closed during a match", await a.isHidden(".shelf"));
+  check("the shop is closed during a match", await a.isHidden("text=상점"));
   await looks(0);
-  check("the rifle is lava for everyone", room.state.players.get(idA).primarySkin === 1 && room.state.players.get(idB).primarySkin === 0);
+  check("every weapon is gold for everyone", ["primarySkin", "secondarySkin", "meleeSkin"].every((k) => room.state.players.get(idA)[k] === 2) && room.state.players.get(idB).primarySkin === 0);
   await a.screenshot({ path: `${SHOTS}skins-3-mine.png` });
   await b.screenshot({ path: `${SHOTS}skins-4-opponent.png` });
   await a.evaluate(() => { document.getElementById("menu")!.hidden = false; });
-  await skinRow(a, 0).locator("text=황금").click();
-  await b.waitForFunction((id) => (window as any).__duel.room.state.players.get(id).primarySkin === 2, idA);
+  await skins(a).locator("text=용암").click();
+  await b.waitForFunction((id) => (window as any).__duel.room.state.players.get(id).primarySkin === 1, idA);
   check("a change reaches the opponent during the match", true);
   await looks(0);
-  await a.screenshot({ path: `${SHOTS}skins-5-gold.png` });
-  await b.screenshot({ path: `${SHOTS}skins-6-opponent-gold.png` });
-  check("the katana was picked in ice", room.state.players.get(idA).melee === Arm.KATANA && room.state.players.get(idA).meleeSkin === 3);
+  await a.screenshot({ path: `${SHOTS}skins-5-lava.png` });
+  await b.screenshot({ path: `${SHOTS}skins-6-opponent-lava.png` });
+  check("a skin for the rifle leaves the katana alone", room.state.players.get(idA).melee === Arm.KATANA && room.state.players.get(idA).meleeSkin === 0);
 
   nfts = null;
   await a.waitForTimeout(15_000);
