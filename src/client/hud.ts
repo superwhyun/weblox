@@ -39,6 +39,7 @@ export class Hud {
   private readonly scope = document.createElement("div");
   private readonly timeBar = document.createElement("div");
   private readonly armor = document.createElement("small");
+  private readonly replayNote = document.createElement("p");
 
   constructor() {
     this.scope.hidden = true;
@@ -48,6 +49,8 @@ export class Hud {
     byId("hud").append(this.timeBar);
     this.armor.className = "armor";
     byId("hp").parentElement!.append(this.armor);
+    this.replayNote.className = "replay-note";
+    byId("hud").append(this.replayNote);
     this.slots = Array.from({ length: SLOT_COUNT }, () => {
       const li = document.createElement("li");
       byId("slots").append(li);
@@ -113,6 +116,22 @@ export class Hud {
     banner.classList.toggle("on", title !== "" || detail !== "");
     if (title || detail) { setText(banner.children[0] as HTMLElement, title); setText(banner.children[1] as HTMLElement, detail); }
     setText(byId("net"), `${Math.round(rtt)} ms`);
+  }
+
+  /** Clears the screen for a replay. The weapon moves to the lower edge. */
+  showReplay(on: boolean): void {
+    byId("hud").classList.toggle("replaying", on);
+    setText(this.replayNote, `리플레이 · ${document.body.classList.contains("touching") ? "점프 버튼" : "Space"}으로 건너뛰기`.replace("Space으로", "Space로"));
+  }
+
+  /** The weapon that decided the round, or null when there is none to show. */
+  showKill(kill: { picture: string; name: string; owner: string } | null): void {
+    const card = byId("kill");
+    card.hidden = kill === null;
+    if (!kill) { return; }
+    card.querySelector("img")!.src = kill.picture;
+    setText(card.querySelector("small")!, kill.owner);
+    setText(card.querySelector("b")!, kill.name);
   }
 
   hit(head: boolean, killed: boolean): void {

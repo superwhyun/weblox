@@ -32,7 +32,7 @@ const TAU = Math.PI * 2;
 /** Input runs at 60 messages a second. The rest is headroom for bursts after a stall. */
 const MAX_MESSAGES_PER_SECOND = 200;
 
-interface PendingHit { attackerId: string; victimId: string; damage: number; head: boolean; at: Vec3; from: Vec3; }
+interface PendingHit { arm: number; attackerId: string; victimId: string; damage: number; head: boolean; at: Vec3; from: Vec3; }
 interface LiveGrenade { ownerId: string; arm: number; body: GrenadeBody; }
 
 /** Built once, because the map never changes. */
@@ -233,7 +233,7 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
     const shots = resolveShots(player, player.yaw, player.pitch, action, pose, ARENA);
     this.announce(id, action.arm, shots[0]!.from, shots.map((s) => s.to));
     const hits = shots.filter((s) => s.hit);
-    if (hits.length > 0 && victimId) { this.pendingHits.push({ attackerId: id, victimId, ...combined(hits) }); }
+    if (hits.length > 0 && victimId) { this.pendingHits.push({ attackerId: id, victimId, arm: action.arm, ...combined(hits) }); }
   }
 
   private announce(by: string, arm: number, from: Vec3, to: Vec3[]) {
@@ -304,7 +304,7 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
       const damage = Math.round(full * scale);
       if (damage > 0) {
         const chest = { x: player.x, y: player.y + player.height * 0.6, z: player.z };
-        this.pendingHits.push({ attackerId: ownerId, victimId: id, damage, head: false, at: chest, from: at });
+        this.pendingHits.push({ attackerId: ownerId, victimId: id, arm, damage, head: false, at: chest, from: at });
       }
     }
   }
@@ -327,6 +327,7 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
         victim.cookTicks = 0;
       }
       if (hit.attackerId !== hit.victimId) {
+        if (!victim.alive) { this.broadcast("kill", { by: hit.attackerId, arm: hit.arm, at: hit.at, head: hit.head } satisfies ServerMessages["kill"]); }
         this.clients.get(hit.attackerId)?.send("hit", {
           damage: lost, head: hit.head, killed: !victim.alive, at: hit.at,
         } satisfies ServerMessages["hit"]);

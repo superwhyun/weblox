@@ -29,6 +29,8 @@ export class ThreeView implements GameView {
   private readonly hands = new ViewModel();
   private readonly effects = new Effects(this.world, this.camera);
   private readonly avatars = new Map<string, Avatar>();
+  /** Fighters not on screen. Building one takes long enough to notice, and a replay needs both at once. */
+  private readonly spares = [new Avatar(), new Avatar()];
   private readonly grenades = new Map<string, THREE.Object3D>();
   private readonly smokes = new Smokes(this.world);
   private readonly gl: THREE.WebGLRenderer;
@@ -45,7 +47,7 @@ export class ThreeView implements GameView {
     addEventListener("resize", () => this.resize());
     this.resize();
     // Compile every shader now, so that the first shot does not stutter.
-    const warmUp = new Avatar();
+    const warmUp = this.spares[0]!;
     for (const [scene, camera, extra] of [[this.world, this.camera, [warmUp.root]], [this.hands.scene, this.hands.camera, []]] as const) {
       const passing = [...extra, ...SKINS.map(({ key }) => createWeapon(Arm.RIFLE, 1, key).root)];
       scene.add(...passing);
@@ -59,7 +61,7 @@ export class ThreeView implements GameView {
     this.camera.rotation.set(camera.pitch, camera.yaw, camera.roll);
     this.setZoom(camera.zoom);
 
-    this.sync(this.avatars, players, () => new Avatar(), (a) => a.root);
+    this.syncAvatars(players);
     for (const pose of players) { this.avatars.get(pose.id)!.update(dt, pose, this.camera); }
     this.sync(this.grenades, grenades, ({ arm }) => flyingModel(arm), (g) => g);
     for (const g of grenades) {
@@ -77,7 +79,7 @@ export class ThreeView implements GameView {
   }
 
   drawMenu(seconds: number): void {
-    this.sync(this.avatars, [], () => new Avatar(), (a) => a.root);
+    this.syncAvatars([]);
     this.sync(this.grenades, [], () => new THREE.Group(), (g) => g);
     this.smokes.update(1, []);
     this.setZoom(1);
@@ -157,8 +159,12 @@ export class ThreeView implements GameView {
   }
 
   /** Adds objects that are new in `wanted` and removes the ones that are gone. */
+  private syncAvatars(wanted: readonly { id: string }[]): void {
+    this.sync(this.avatars, wanted, () => this.spares.pop() ?? new Avatar(), (a) => a.root, (a) => this.spares.push(a));
+  }
+
   private sync<T, W extends { id: string }>(
-    existing: Map<string, T>, wanted: readonly W[], create: (item: W) => T, objectOf: (item: T) => THREE.Object3D,
+    existing: Map<string, T>, wanted: readonly W[], create: (item: W) => T, objectOf: (item: T) => THREE.Object3D, release: (item: T) => void = () => {},
   ): void {
     for (const entry of wanted) {
       const { id } = entry;
@@ -171,6 +177,7 @@ export class ThreeView implements GameView {
       if (wanted.some((w) => w.id === id)) { continue; }
       this.world.remove(objectOf(item));
       existing.delete(id);
+      release(item);
     }
   }
 

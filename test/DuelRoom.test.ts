@@ -27,7 +27,7 @@ async function setup(players = 2) {
   for (let i = 0; i < players; i++) {
     const c = await colyseus.connectTo(room as any, { name: `P${i}` });
     c.reconnection.minUptime = 0;
-    for (const type of ["shot", "hit", "hurt", "explosion"]) { c.onMessage(type, () => {}); }
+    for (const type of ["shot", "hit", "hurt", "kill", "explosion"]) { c.onMessage(type, () => {}); }
     clients.push(c);
   }
   return { room, clients, player: (i: number) => room.state.players.get(clients[i]!.sessionId)! };
@@ -89,7 +89,9 @@ describe("DuelRoom", () => {
     const ctx = await setup();
     await goLive(ctx);
     const hits: any[] = [];
+    const kills: any[] = [];
     ctx.clients[0]!.onMessage("hit", (m: any) => hits.push(m));
+    for (const c of ctx.clients) { c.onMessage("kill", (m: any) => kills.push(m)); }
     send(ctx, 0, { buttons: Button.FIRE, pitch: -0.1 });
     await until("damage", () => ctx.player(1).hp === MAX_HP - 17);
     ctx.player(1).hp = 5;
@@ -101,6 +103,8 @@ describe("DuelRoom", () => {
     expect([ctx.room.state.score0, ctx.room.state.score1]).toEqual([1, 0]);
     await until("hit messages", () => hits.length === 2);
     expect(hits[1].killed).toBe(true);
+    await until("both hear of the kill", () => kills.length === 2);
+    expect(kills[1]).toMatchObject({ by: ctx.clients[0]!.sessionId, arm: Arm.RIFLE, at: hits[1].at });
   });
 
   test("shots hit where the shooter saw the target, not where it is now", async () => {
@@ -300,7 +304,7 @@ describe("DuelRoom", () => {
 
   test("against the computer: waits for the player, fights, and accepts a rematch", async () => {
     const client = await colyseus.sdk.create(ROOM_NAME, { name: "P", bot: "hard" });
-    for (const type of ["shot", "hit", "hurt", "explosion"]) { client.onMessage(type, () => {}); }
+    for (const type of ["shot", "hit", "hurt", "kill", "explosion"]) { client.onMessage(type, () => {}); }
     const room = colyseus.getRoomById(client.roomId) as unknown as DuelRoom;
     const bot = room.state.players.get("bot")!;
     const me = room.state.players.get(client.sessionId)!;
@@ -335,7 +339,7 @@ describe("DuelRoom", () => {
 
   test("minutes of jumping, shooting, and getting hit never break the bot", async () => {
     const client = await colyseus.sdk.create(ROOM_NAME, { name: "P", bot: "hard" });
-    for (const type of ["shot", "hit", "hurt", "explosion"]) { client.onMessage(type, () => {}); }
+    for (const type of ["shot", "hit", "hurt", "kill", "explosion"]) { client.onMessage(type, () => {}); }
     const room = colyseus.getRoomById(client.roomId) as any;
     const me = room.state.players.get(client.sessionId)!;
     const bot = room.state.players.get("bot")!;

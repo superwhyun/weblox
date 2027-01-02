@@ -4,7 +4,7 @@ import { ARMORS } from "../../shared/armor.ts";
 import { Arm, WEAPONS } from "../../shared/weapons.ts";
 import type { SkinKey } from "../../shared/skins.ts";
 import type { PlayerPose } from "../view.ts";
-import { ANKLE, armorPlates, fighterParts, FOREARM, HIP_HEIGHT, NECK, SHIN, SHOULDER, THIGH, UPPER_ARM } from "./fighterParts.ts";
+import { ANKLE, armorPlates, fighterParts, FOREARM, HIP_HEIGHT, NECK, recolour, SHIN, SHOULDER, THIGH, UPPER_ARM } from "./fighterParts.ts";
 import { createFlash } from "./flash.ts";
 import { createWeapon, MUZZLE } from "./weapons.ts";
 import { applySkin } from "./workbench.ts";
@@ -91,6 +91,7 @@ export class Avatar {
   private fall = 0;
   private flashLeft = 0;
   private strike = 0;
+  private own = false;
 
   constructor() {
     const parts = fighterParts();
@@ -122,6 +123,7 @@ export class Avatar {
 
   update(dt: number, p: PlayerPose, camera: THREE.Camera): void {
     const ease = (from: number, to: number, rate: number) => from + (to - from) * (1 - Math.exp(-rate * dt));
+    if (this.own !== p.own) { this.own = p.own; recolour(this.figure, p.own); }
     this.root.position.set(p.x, p.y, p.z);
     this.root.rotation.y = p.yaw;
     this.armor.forEach((plates, i) => { if (plates) { plates.visible = i === p.armor; } });

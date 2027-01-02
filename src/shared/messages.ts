@@ -9,6 +9,8 @@ export interface ServerMessages {
   hit: { damage: number; head: boolean; killed: boolean; at: Vec3 };
   /** You were damaged, from this world position. */
   hurt: { damage: number; from: Vec3 };
+  /** Somebody was killed by the opponent, with this weapon. */
+  kill: { by: string; arm: number; at: Vec3; head: boolean };
   explosion: { at: Vec3; radius: number };
   /** A match was decided that counts for the ranking or for rewards. */
   rating: RatingMessage;
