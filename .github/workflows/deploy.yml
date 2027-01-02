@@ -1,0 +1,18 @@
+name: Deploy to u2pia
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: weblox-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: [self-hosted, u2pia, weblox]
+    timeout-minutes: 30
+    steps:
+      - name: Deploy main via ~/deploy/weblox.sh
+        run: bash /home/whyun/deploy/weblox.sh
