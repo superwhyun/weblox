@@ -7,7 +7,7 @@ import type { ServerMessages } from "../shared/messages.ts";
 import { ammoOf, armOf, eyeOf, handOf, isScoped, SIM_FIELDS, stepPlayer, type Action, type Command, type SimState } from "../shared/player.ts";
 import type { DuelState, Grenade, Player, PlayerInput } from "../shared/schema.ts";
 import { distance, type Vec3 } from "../shared/vec.ts";
-import { GRENADE_FUSE_TICKS, SCOPE_TICKS, WEAPONS } from "../shared/weapons.ts";
+import { Arm, GRENADE_FUSE_TICKS, SCOPE_TICKS, WEAPONS } from "../shared/weapons.ts";
 import type { Controls } from "./controls.ts";
 import type { Hud } from "./hud.ts";
 import type { Sound } from "./sound.ts";
@@ -110,6 +110,8 @@ export class Game {
     const tilt = this.sim.slideTicks > 0 ? SLIDE_TILT : 0;
     this.roll += (tilt - this.roll) * Math.min(1, dt * 12);
     controls.zoom = this.sim.alive ? 1 + (WEAPONS[armOf(this.sim)]!.zoom - 1) * (this.sim.scopeTicks / SCOPE_TICKS) ** 2 : 1;
+    const held = WEAPONS[armOf(this.sim)]!;
+    controls.touch.describeAim(held.zoom > 1 ? "조준" : held.backstab ? "찌르기" : armOf(this.sim) === Arm.KATANA ? "돌진" : "", held.zoom > 1);
     this.rush += ((this.sim.dashTicks > 0 ? DASH_ZOOM : 1) - this.rush) * Math.min(1, dt * 18);
     return { zoom: controls.zoom * this.rush, x: at.x, y: this.eyeY, z: at.z, yaw: controls.yaw, pitch: controls.viewPitch, roll: this.roll };
   }

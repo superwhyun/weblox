@@ -21,18 +21,20 @@ const flash = (el: HTMLElement, ms: number, transform = ""): void => {
   el.animate([{ opacity: 1, transform }, { opacity: 0, transform }], { duration: ms, easing: "ease-in" });
 };
 
-function bannerFor(state: DuelState, me: Player, foe: Player | undefined): [string, string] {
+function bannerFor(state: DuelState, me: Player, foe: Player | undefined, menuKey: string): [string, string] {
   const result = (win: string, lose: string): string => (state.winner === me.team ? win : lose);
   switch (state.phase) {
-    case "waiting": return ["", "상대를 기다리는 중. Esc를 누르면 초대 링크와 나가기가 나온다."];
+    case "waiting": return ["", `상대를 기다리는 중. ${menuKey} 누르면 초대 링크와 나가기가 나온다.`];
     case "countdown": return [String(state.secondsLeft), `${state.round}라운드`];
     case "roundEnd": return state.winner === -1 ? ["무승부", "점수 없이 다음 라운드로"] : [result("라운드 승리", "라운드 패배"), ""];
-    case "matchEnd": return [result("승리", "패배"), state.forfeit ? "상대가 나갔다" : "Esc를 누르고 재대결이나 나가기를 고를 수 있다"];
+    case "matchEnd": return [result("승리", "패배"), state.forfeit ? "상대가 나갔다" : `${menuKey} 누르고 재대결이나 나가기를 고를 수 있다`];
     default: return ["", foe && !foe.connected ? "상대의 연결이 끊겨 재접속을 기다리는 중" : ""];
   }
 }
 
 export class Hud {
+  /** What opens the menu, with its particle. */
+  menuKey = "Esc를";
   private readonly slots: HTMLLIElement[];
   private readonly scope = document.createElement("div");
   private readonly timeBar = document.createElement("div");
@@ -81,7 +83,7 @@ export class Hud {
     const wait = fuse > 0 ? fuse * GRENADE_FUSE_TICKS : (1 - sim.healing) * HEAL_TICKS;
     const running = fuse > 0 || sim.healing > 0;
     setText(byId("ammo"), running ? (wait / TICK_RATE).toFixed(1) : sim.reloadTicks > 0 ? "장전" : counted ? String(ammoOf(sim, hand)) : uncounted);
-    setText(byId("ammo-max"), counted ? `/ ${weapon.magazine}` : dashes ? "우클릭" : "");
+    setText(byId("ammo-max"), counted ? `/ ${weapon.magazine}` : dashes && !document.body.classList.contains("touching") ? "우클릭" : "");
     this.slots.forEach((li, i) => {
       setText(li, `${i + 1} ${WEAPONS[arms[i]!]!.label}`);
       li.classList.toggle("on", i === hand);
@@ -106,7 +108,7 @@ export class Hud {
     }
     byId("crosshair").style.visibility = me.alive && !scoped ? "visible" : "hidden";
 
-    const [title, detail] = bannerFor(state, me, foe);
+    const [title, detail] = bannerFor(state, me, foe, this.menuKey);
     const banner = byId("banner");
     banner.classList.toggle("on", title !== "" || detail !== "");
     if (title || detail) { setText(banner.children[0] as HTMLElement, title); setText(banner.children[1] as HTMLElement, detail); }

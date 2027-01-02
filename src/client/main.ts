@@ -1,5 +1,6 @@
 import "@fontsource/black-han-sans/400.css";
 import "./style.css";
+import "./touch.css";
 import { CloseCode } from "@colyseus/sdk";
 import { BOT_ID, BOT_LABELS, BOT_LEVELS } from "../shared/bots.ts";
 import { isContested, newMatch, type Phase } from "../shared/match.ts";
@@ -53,7 +54,7 @@ async function play(): Promise<void> {
     setStatus("");
   } catch {
     // Browsers refuse a new lock for about a second after Esc.
-    setStatus("잠시 후 다시 눌러야 한다.");
+    setStatus("마우스를 고정하지 못했다. Esc를 누른 직후라면 1초 뒤에 다시 누른다.");
   }
 }
 
@@ -75,8 +76,8 @@ function leavingCostsTheMatch({ state }: DuelConnection): boolean {
   });
 }
 
-/** Leaves at once, unless that would count as a loss. Then the button asks for a second press. */
-function setUpLeaving(room: DuelConnection): void {
+/** Leaves at once, unless that would count as a loss. Then the button asks for a second press. Returns what takes the warning back. */
+function setUpLeaving(room: DuelConnection): () => void {
   const button = byId<HTMLButtonElement>("leave");
   const ask = (warned: boolean) => {
     button.classList.toggle("warn", warned);
@@ -91,7 +92,7 @@ function setUpLeaving(room: DuelConnection): void {
   };
   // The warning must not outlast the situation it was about.
   room.onStateChange(() => { if (!leavingCostsTheMatch(room) && button.classList.contains("warn")) { ask(false); } });
-  document.addEventListener("pointerlockchange", () => ask(false), { once: true });
+  return () => ask(false);
 }
 
 /** Back to the first screen, ready for another game. */
@@ -140,7 +141,9 @@ async function start(room: DuelConnection): Promise<void> {
   loadout.onChange = (wanted) => room.send("loadout", wanted);
   syncMenu(room);
   room.onStateChange(() => syncMenu(room));
+  const forgetWarning = setUpLeaving(room);
   controls.onLockChange = (locked) => {
+    forgetWarning();
     byId("menu").hidden = locked;
     // Opening the menu pauses a game against the computer. Games between people ignore this.
     room.send("pause", !locked);
@@ -149,7 +152,6 @@ async function start(room: DuelConnection): Promise<void> {
 
   room.onDrop(() => setStatus("연결이 끊겨 재접속하는 중"));
   room.onReconnect(() => setStatus(""));
-  setUpLeaving(room);
   room.onLeave((code) => showHome(code === CloseCode.CONSENTED ? "" : "서버와 연결이 끊겨 첫 화면으로 돌아왔다."));
 }
 
@@ -197,6 +199,7 @@ function setUpMenu(): void {
     byId("solo").append(button);
   }
 
+  if (!controls.canCapture) { byId("resume").textContent = "플레이"; hud.menuKey = "메뉴 버튼을"; }
   byId("resume").onclick = () => void play();
   byId("copy").onclick = async () => {
     const link = byId<HTMLInputElement>("link");
