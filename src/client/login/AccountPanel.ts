@@ -16,7 +16,7 @@ const NOTICE = "보상으로 지급되는 CGC는 테스트넷 코인으로 환�
 /** Payments take minutes to become final. */
 const REFRESH_MS = 30_000;
 
-const short = (address: string): string => `${address.slice(0, 6)}…${address.slice(-4)}`;
+export const short = (address: string): string => `${address.slice(0, 6)}…${address.slice(-4)}`;
 const day = new Intl.DateTimeFormat("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
 /** Exact numbers stay text until here. Cuts nothing off, because the coin has six decimals. */
 const amount = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 6 });
@@ -58,7 +58,7 @@ export class AccountPanel {
 
   /** `onLoad` runs whenever the server has said who is signed in, `onChange` after the player changed something. */
   constructor(before: HTMLElement, private readonly nickname: () => string,
-    private readonly events: { onLoad: (isMember: boolean) => void; onChange: () => void }) {
+    private readonly events: { onLoad: (me: MeResponse) => void; onChange: () => void }) {
     const title = make("h2", "", "계정과 보상");
     title.id = "account-title";
     this.panel.setAttribute("aria-labelledby", title.id);
@@ -76,7 +76,7 @@ export class AccountPanel {
     try {
       this.me = await fetchMe();
       this.draw();
-      this.events.onLoad(this.me.loginId !== null);
+      this.events.onLoad(this.me);
       if (this.me.address) { void this.loadBalance(this.me.address); }
     } catch (error) {
       console.error(error);

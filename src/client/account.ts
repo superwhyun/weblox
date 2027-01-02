@@ -5,7 +5,7 @@ import {
   BALANCE_PATH, LOGIN_PATH, LOGOUT_PATH, ME_PATH, PASSWORD_PATH, SIGN_UP_PATH, WALLET_CHALLENGE_PATH, WALLET_LOGIN_PATH,
   type BalanceResponse, type ChallengeResponse, type MeResponse,
 } from "../shared/login.ts";
-import { SKINS_PATH, type OwnedSkins, type SkinsResponse } from "../shared/skins.ts";
+import { SHOP_PATH, SKINS_PATH, type OwnedSkins, type ShopResponse, type SkinsResponse } from "../shared/skins.ts";
 import { connect, sign, type Provider } from "./login/providers.ts";
 
 const TOKEN_KEY = "weblox.account";
@@ -52,6 +52,7 @@ export const fetchMe = (): Promise<MeResponse> => request<MeResponse>(ME_PATH);
 export const fetchBalance = async (): Promise<string> => (await request<BalanceResponse>(BALANCE_PATH)).amount;
 /** Weapon skins whose NFTs are in the player's wallet. */
 export const fetchSkins = async (): Promise<OwnedSkins> => (await request<SkinsResponse>(SKINS_PATH)).owned;
+export const fetchShop = (): Promise<ShopResponse> => request<ShopResponse>(SHOP_PATH);
 
 function keep({ token, account }: SignInResponse): AccountSummary {
   localStorage.setItem(TOKEN_KEY, token);
