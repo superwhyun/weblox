@@ -56,6 +56,10 @@ try {
 
   await page.click("#resume");
   await page.waitForFunction(() => document.pointerLockElement !== null);
+  const yaw = () => page.evaluate(() => (window as any).__duel.controls.yaw);
+  const facing = await yaw();
+  await page.keyboard.press("KeyQ", { delay: 200 });
+  check("Q and E are for browsers that cannot capture the mouse", await yaw() === facing);
   // Shoot before the bot has seen anyone, then keep shooting while it attacks.
   const start = await read();
   await page.mouse.down();

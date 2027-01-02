@@ -1,7 +1,6 @@
 import { Button } from "../shared/buttons.ts";
 import type { Command } from "../shared/player.ts";
 import { SLOT_COUNT } from "../shared/weapons.ts";
-import { edgePush } from "./steering.ts";
 import { TouchPad } from "./touch.ts";
 
 /** Physical key codes, so the controls work with the Korean input mode switched on. */
@@ -14,8 +13,8 @@ const KEYS: Record<string, number> = {
 const RADIANS_PER_PIXEL = 0.0022;
 /** A finger has less room than a mouse, so each pixel turns further. */
 const TOUCH_GAIN = 2;
-/** Turning speed with the cursor right at the edge of the screen, in mouse pixels per second. */
-const EDGE_SPEED = { x: 1300, y: 600 } as const;
+/** Turning speed of Q and E, in mouse pixels per second. */
+const KEY_TURN_SPEED = 1100;
 const MAX_PITCH = Math.PI / 2 - 0.02;
 const RECOIL_RECOVERY = 9;
 const SENSITIVITY_KEY = "weblox.sensitivity";
@@ -41,7 +40,6 @@ export class Controls {
   private lastPointer = "mouse";
   /** Where the cursor is while it is not captured. Null until it moves. */
   private cursor: { x: number; y: number } | null = null;
-  private push = { x: 0, y: 0 };
   readonly touch = new TouchPad({
     look: (dx, dy) => this.look(dx * TOUCH_GAIN, dy * TOUCH_GAIN),
     press: (button) => { this.tapped |= button; },
@@ -70,10 +68,8 @@ export class Controls {
     addEventListener("pointerdown", (e) => { this.lastPointer = e.pointerType; }, { capture: true });
     for (const type of ["pointerdown", "pointermove", "pointerup"] as const) { addEventListener(type, (e) => this.freeMouse(e)); }
     document.documentElement.addEventListener("pointerleave", (e) => {
-      if (e.pointerType !== "mouse") { return; }
-      this.cursor = null;
-      // Going up to the address bar must not tip the view, but turning sideways goes on.
-      this.push.y = 0;
+      // It may come back somewhere else, which must not count as a movement.
+      if (e.pointerType === "mouse") { this.cursor = null; }
     });
     // Leaving the page frees a captured mouse and so opens the menu. This does the same without one.
     document.addEventListener("visibilitychange", () => { if (document.hidden && this.free) { this.unlock(); } });
@@ -117,7 +113,9 @@ export class Controls {
   kick(amount: number): void { this.recoil = Math.min(0.12, this.recoil + amount); }
   update(dt: number): void {
     this.recoil *= Math.exp(-RECOIL_RECOVERY * dt);
-    if (this.free && (this.push.x || this.push.y)) { this.look(this.push.x * EDGE_SPEED.x * dt, this.push.y * EDGE_SPEED.y * dt); }
+    // A free cursor stops at the edge of the screen, so these keys do the rest of a turn.
+    const turn = this.free ? Number(this.held.has("KeyE")) - Number(this.held.has("KeyQ")) : 0;
+    if (turn) { this.look(turn * KEY_TURN_SPEED * dt, 0); }
   }
 
   /** Input for one fixed step. Uses up any pending taps. */
@@ -144,20 +142,16 @@ export class Controls {
     this.free = on;
     this.touch.active = on;
     this.cursor = null;
-    this.push = { x: 0, y: 0 };
   }
 
-  /** Turns the view by how far the cursor went, and keeps turning while it rests against an edge. */
+  /** Turns the view by how far the cursor went. */
   private freeMouse(e: PointerEvent): void {
     if (!this.free || e.pointerType !== "mouse") { return; }
     const from = this.cursor ?? { x: e.clientX, y: e.clientY };
     const moved = e.clientX !== from.x || e.clientY !== from.y;
     this.cursor = { x: e.clientX, y: e.clientY };
     if (moved || e.type === "pointerdown") { this.touch.show(false); }
-    if (moved) {
-      this.look(e.clientX - from.x, e.clientY - from.y);
-      this.push = { x: edgePush(e.clientX, innerWidth), y: edgePush(e.clientY, innerHeight) };
-    }
+    if (moved) { this.look(e.clientX - from.x, e.clientY - from.y); }
     // Pressing a second button arrives as a move, so only the full set of buttons is reliable.
     const onMenuButton = e.target instanceof Element && e.target.closest("button") !== null;
     const firing = (e.buttons & 1) !== 0 && !onMenuButton;
