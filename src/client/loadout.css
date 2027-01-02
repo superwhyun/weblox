@@ -19,6 +19,10 @@
 .arms-row label:has(:checked) span { background: linear-gradient(var(--sun-light) 0 34%, var(--sun) 34%); }
 .arms-row label:has(:checked) { box-shadow: 0 0 0 3px var(--sun); }
 .arms-row label:has(:focus-visible) { outline: 4px solid var(--teal); outline-offset: 2px; }
+.skin-row { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.4rem 0 0.75rem; }
+.skin-row[hidden] { display: none; }
+.loadout .skin-row button { width: auto; margin: 0; padding: 0.3rem 0.7rem 0.25rem; font: 400 0.88rem var(--display); }
+.loadout .skin-row button[aria-pressed="true"] { background: linear-gradient(var(--sun-light) 0 34%, var(--sun) 34%); }
 .loadout p { margin: 0.2rem 1.1rem 0; font-size: 0.8rem; color: var(--ink-soft); }
 
 /* Scope of the sniper rifle */

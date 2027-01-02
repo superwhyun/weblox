@@ -38,6 +38,10 @@ export const Player = schema({
   secondary: t.uint8().default(1),
   melee: t.uint8().default(2),
   utility: t.uint8().default(3),
+  /** See `skinCode`. Only looks, so the simulation never reads them. */
+  primarySkin: t.uint8().default(0),
+  secondarySkin: t.uint8().default(0),
+  meleeSkin: t.uint8().default(0),
   primaryAmmo: t.uint8().default(0),
   secondaryAmmo: t.uint8().default(0),
   utilities: t.uint8().default(0),

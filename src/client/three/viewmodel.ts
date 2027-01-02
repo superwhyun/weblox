@@ -1,10 +1,12 @@
 import * as THREE from "three";
 import { Arm, WEAPONS } from "../../shared/weapons.ts";
 import type { HeldWeapon } from "../view.ts";
+import type { SkinKey } from "../../shared/skins.ts";
 import { createFlash } from "./flash.ts";
 import { gripHand, supportHand } from "./hands.ts";
 import { addSun } from "./light.ts";
 import { createWeapon, MUZZLE, type Weapon } from "./weapons.ts";
+import { applySkin } from "./workbench.ts";
 
 const HEAVY: ReadonlySet<number> = new Set([Arm.SHOTGUN, Arm.SNIPER, Arm.LAUNCHER]);
 const PUMP_DELAY = 0.05;
@@ -89,6 +91,7 @@ export class ViewModel {
   private readonly holder = new THREE.Group();
   private readonly rigs = WEAPONS.map((_, arm) => createRig(arm));
   private readonly flash = createFlash(0.1);
+  private readonly skins: (SkinKey | null)[] = WEAPONS.map(() => null);
   private arm = -1;
   private kick = 0;
   private draw = 0;
@@ -135,6 +138,7 @@ export class ViewModel {
     if (p.grounded) { this.bob += p.speed * dt * 1.5; }
 
     const rig = this.rigs[p.arm]!;
+    if (this.skins[p.arm] !== p.skin) { this.skins[p.arm] = p.skin; applySkin(rig.weapon.root, p.arm, p.skin); }
     const walk = Math.min(1, p.speed / 7) * 0.012;
     const dip = Math.sin(Math.PI * p.reloading);
     // Brings the kit to the middle and rubs it in.
