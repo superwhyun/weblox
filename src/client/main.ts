@@ -199,7 +199,7 @@ function setUpMenu(): void {
     byId("solo").append(button);
   }
 
-  if (!controls.canCapture) { byId("resume").textContent = "플레이"; byId("turn-keys").hidden = false; hud.menuKey = "메뉴 버튼을"; }
+  if (!controls.canCapture) { byId("resume").textContent = "플레이"; hud.menuKey = "메뉴 버튼을"; }
   byId("resume").onclick = () => void play();
   byId("copy").onclick = async () => {
     const link = byId<HTMLInputElement>("link");

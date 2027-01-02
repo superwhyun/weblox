@@ -57,16 +57,7 @@ try {
   await page.mouse.move(WIDTH - 1, 400);
   const edge = await look();
   await page.waitForTimeout(300);
-  check("a cursor at the edge does not turn the view", (await look()).yaw === edge.yaw);
-  for (const [key, way] of [["KeyQ", 1], ["KeyE", -1]] as const) {
-    const from = (await look()).yaw;
-    await page.keyboard.down(key);
-    await page.waitForTimeout(300);
-    await page.keyboard.up(key);
-    const to = (await look()).yaw;
-    await page.waitForTimeout(200);
-    check(`${key} turns the view while it is down`, turned(from, to) * way > 0.1 && (await look()).yaw === to, turned(from, to));
-  }
+  check("a cursor at the edge keeps turning", turned(edge.yaw, (await look()).yaw) < -0.1);
   await page.mouse.move(600, 400);
   await page.keyboard.down("KeyW");
   await page.mouse.down({ button: "right" });
