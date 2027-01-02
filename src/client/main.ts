@@ -3,9 +3,10 @@ import "./style.css";
 import "./touch.css";
 import { CloseCode } from "@colyseus/sdk";
 import { BOT_ID, BOT_LABELS, BOT_LEVELS } from "../shared/bots.ts";
+import { describeBuild } from "../shared/build.ts";
 import { isContested, newMatch, type Phase } from "../shared/match.ts";
 import { ARMOR_SLOT } from "../shared/weapons.ts";
-import { fetchShop, fetchSkins, hasKey, identity, type Identity } from "./account.ts";
+import { fetchBuild, fetchShop, fetchSkins, hasKey, identity, type Identity } from "./account.ts";
 import { Controls } from "./controls.ts";
 import { Game } from "./game.ts";
 import { byId, Hud } from "./hud.ts";
@@ -52,8 +53,11 @@ async function loadSkins(): Promise<void> {
 async function loadShop(): Promise<void> {
   shop.stock(await fetchShop().catch((error) => { console.error(error); return null; }));
 }
+async function loadVersion(): Promise<void> {
+  byId("version").textContent = await fetchBuild().then(describeBuild).catch((error) => { console.error(error); return "버전을 확인할 수 없다"; });
+}
 // Someone who comes back from the shop should find the new skin without reloading the page.
-document.addEventListener("visibilitychange", () => { if (!document.hidden && !game) { void loadSkins(); void loadShop(); } });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !game) { void loadSkins(); void loadShop(); void loadVersion(); } });
 
 const setStatus = (text: string): void => { byId("status").textContent = text; };
 
@@ -130,6 +134,8 @@ function showHome(message: string): void {
   showJoinChoices();
   setStatus(message);
   void ranking.refresh();
+  // An update restarts the server, which ends every match.
+  void loadVersion();
 }
 
 /** Someone with an invite link sees only the way into that room. */
@@ -241,6 +247,7 @@ function setUpMenu(): void {
 
 setUpMenu();
 void loadShop();
+void loadVersion();
 void ranking.refresh();
 void accountPanel.refresh();
 resumeSeat().then((room) => room && start(room)).catch((error) => {
