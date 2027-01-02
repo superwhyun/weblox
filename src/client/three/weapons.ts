@@ -1,7 +1,8 @@
 import * as THREE from "three";
+import type { SkinKey } from "../../shared/skins.ts";
 import { Arm } from "../../shared/weapons.ts";
 import { hammer, katana, launcherBody, launcherLoad, medkit, rocketModel, shotgunBody, shotgunPump, smgBody, smgMagazine, smokeModel, sniperBody, sniperMagazine } from "./arsenal.ts";
-import { box, Workbench } from "./workbench.ts";
+import { applySkin, box, Workbench } from "./workbench.ts";
 
 function rifleBody(ink: number): THREE.Group {
   const w = new Workbench(ink);
@@ -117,7 +118,7 @@ const BUILDERS: Record<number, (ink: number) => Parts> = {
 /** Models are built once per line weight. Everyone holding one gets a cheap copy. */
 const built = new Map<string, Parts>();
 
-export function createWeapon(arm: number, ink = 1): Weapon {
+export function createWeapon(arm: number, ink = 1, skin: SkinKey | null = null): Weapon {
   const key = `${arm}/${ink}`;
   const parts = built.get(key) ?? BUILDERS[arm]!(ink);
   built.set(key, parts);
@@ -125,6 +126,7 @@ export function createWeapon(arm: number, ink = 1): Weapon {
   const root = new THREE.Group().add(body);
   if (magazine) { root.add(magazine); }
   if (slide) { root.add(slide); }
+  if (skin) { applySkin(root, arm, skin); }
   return { root, magazine, slide };
 }
 

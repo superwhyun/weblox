@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { extrude, polygon } from "./geometry.ts";
 import { InkBatch, type InkOptions } from "./InkBatch.ts";
 import { INK, type RampName } from "./palette.ts";
+import type { SkinKey } from "../../shared/skins.ts";
+import { skinMaterial } from "./skins.ts";
 import { toonMaterial } from "./toon.ts";
 
 /**
@@ -19,6 +21,16 @@ function weaponMaterial(name: RampName): THREE.MeshLambertMaterial {
   const material = toonMaterial(name, { brush: 0.1, brushScale: 16, gloss: DARK.has(name) ? 30 : 60 });
   materials.set(name, material);
   return material;
+}
+
+/** Repaints a finished weapon. Shapes and ink lines stay the same. Only for copies, because it changes the meshes. */
+export function applySkin(weapon: THREE.Group, arm: number, skin: SkinKey): void {
+  const paints = new Map<THREE.Material, RampName>([...materials].map(([name, material]) => [material, name]));
+  weapon.traverse((part) => {
+    if (!(part instanceof THREE.Mesh)) { return; }
+    const name = paints.get(part.material);
+    if (name) { part.material = skinMaterial(skin, arm, name); }
+  });
 }
 
 /** Builds one weapon part by part. `ink` scales every line, since the opponent's gun is seen from afar. */
