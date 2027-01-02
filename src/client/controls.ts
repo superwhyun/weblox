@@ -49,6 +49,9 @@ export class Controls {
     menu: () => this.unlock(),
   });
 
+  /** Takes the weapon of a slot in hand, as its number key does. */
+  take(slot: number): void { this.slot = slot; }
+
   constructor(private readonly target: HTMLElement) {
     addEventListener("keydown", (e) => this.keyDown(e));
     addEventListener("keyup", (e) => this.held.delete(e.code));

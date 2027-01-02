@@ -68,6 +68,10 @@ function createRig(arm: number): Rig {
       weapon.root.rotation.set(0, Math.PI / 2, 0);
       weapon.root.position.set(-0.06, 0.02, -0.03);
       return rig(null, at(fist.clone(), 0.045, 0.045, 0.01), new THREE.Vector3(0.2, -0.17, -0.48), new THREE.Euler(0.1, 0.1, 0.05));
+    case Arm.SHIELD:
+      // Low enough to leave the crosshair clear.
+      weapon.root.scale.setScalar(0.62);
+      return rig(null, at(fist.clone(), 0, 0.02, 0.02), new THREE.Vector3(-0.02, -0.385, -0.5), new THREE.Euler(-0.08, 0.06, 0));
     case Arm.KATANA:
       weapon.root.position.set(0, -0.06, 0);
       weapon.root.rotation.set(1, 0, 0);
@@ -99,6 +103,9 @@ export class ViewModel {
   private stabbing = false;
   /** Seconds since the last shot, which drives the pump of the shotgun. */
   private sinceShot = 1;
+  /** How far the shield is down, from 0 to 1, and how hard it was just hit. */
+  private lowered = 0;
+  private shock = 0;
   private bob = 0;
   private flashLeft = 0;
   private readonly sway = new THREE.Vector2();
@@ -121,6 +128,8 @@ export class ViewModel {
     this.flash.scale.setScalar((HEAVY.has(arm) ? 1.5 : arm === Arm.PISTOL || arm === Arm.SMG ? 0.75 : 0.9) + Math.random() * 0.3);
   }
 
+  jolt(): void { this.shock = 1; }
+
   look(dx: number, dy: number): void {
     this.sway.x = THREE.MathUtils.clamp(this.sway.x + dx * 0.0004, -0.05, 0.05);
     this.sway.y = THREE.MathUtils.clamp(this.sway.y + dy * 0.0004, -0.05, 0.05);
@@ -132,6 +141,8 @@ export class ViewModel {
     this.kick = ease(this.kick, 16);
     this.draw = ease(this.draw, 14);
     this.swing = ease(this.swing, 9);
+    this.shock = ease(this.shock, 14);
+    this.lowered += ((p.arm === Arm.SHIELD && !p.raised ? 1 : 0) - this.lowered) * (1 - Math.exp(-16 * dt));
     this.sway.multiplyScalar(Math.exp(-9 * dt));
     this.flashLeft -= dt;
     this.sinceShot += dt;
@@ -159,6 +170,11 @@ export class ViewModel {
       rig.tilt.y + strike * 1.1 + dip * 0.12,
       rig.tilt.z - dip * 0.28 + strike * 0.7,
     );
+    if (p.arm === Arm.SHIELD) {
+      this.holder.position.y -= this.lowered * (p.empty ? 0.5 : 0.16);
+      this.holder.position.z += this.shock * 0.07;
+      this.holder.rotation.x += this.shock * 0.12;
+    }
     if (p.aim > 0) {
       const aim = THREE.MathUtils.smoothstep(p.aim, 0, 1);
       this.holder.position.lerp(AIM_AT.copy(AIMED).setZ(AIMED.z + this.kick * 0.05), aim);

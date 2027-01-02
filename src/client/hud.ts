@@ -87,7 +87,7 @@ export class Hud {
     this.slots.forEach((li, i) => {
       setText(li, `${i + 1} ${WEAPONS[arms[i]!]!.label}`);
       li.classList.toggle("on", i === hand);
-      li.classList.toggle("out", i === Slot.UTILITY && sim.utilities === 0);
+      li.classList.toggle("out", (i === Slot.UTILITY && sim.utilities === 0) || (arms[i] === Arm.SHIELD && sim.secondaryAmmo === 0));
     });
 
     this.timeBar.hidden = !running;

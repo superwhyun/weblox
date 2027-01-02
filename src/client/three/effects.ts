@@ -7,7 +7,7 @@ interface Effect { object: THREE.Object3D; age: number; life: number; update: (t
 const WHITE_STAR: readonly (readonly [string, number])[] = [["#3d0410", 1.12], ["#ffffff", 1]];
 const GOLD_STAR: readonly (readonly [string, number])[] = [["#5c1a05", 1.12], ["#ffd02b", 1], ["#fffbe0", 0.5]];
 const DUST: readonly (readonly [string, number])[] = [["#6d7388", 1.15], ["#eef1f6", 1]];
-const NUMBER_COLORS = { body: "#ffffff", head: "#ffd02b", kill: "#ff4a3d" } as const;
+const NUMBER_COLORS = { body: "#ffffff", head: "#ffd02b", kill: "#ff4a3d", shield: "#7fd8ff" } as const;
 /** Height of a damage number, as a share of half the window height. */
 const NUMBER_SIZE = 0.13;
 const NUMBER_LIFE = 0.85;
@@ -170,7 +170,7 @@ export class Effects {
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false, depthWrite: false, transparent: true }));
     sprite.renderOrder = 20;
     const side = (Math.random() - 0.5) * 0.3;
-    const grow = kind === "body" ? 1 : 1.35;
+    const grow = kind === "body" || kind === "shield" ? 1 : 1.35;
     this.add(sprite, NUMBER_LIFE, (t) => {
       const distance = this.camera.position.distanceTo(new THREE.Vector3(at.x, at.y, at.z));
       const unit = distance * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));

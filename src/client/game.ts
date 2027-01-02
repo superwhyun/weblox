@@ -7,8 +7,9 @@ import type { ServerMessages } from "../shared/messages.ts";
 import { ammoOf, armOf, eyeOf, handOf, isScoped, SIM_FIELDS, stepPlayer, type Action, type Command, type SimState } from "../shared/player.ts";
 import type { DuelState, Grenade, Player, PlayerInput } from "../shared/schema.ts";
 import { skinIn } from "../shared/skins.ts";
+import { isShieldUp } from "../shared/shield.ts";
 import { distance, type Vec3 } from "../shared/vec.ts";
-import { Arm, GRENADE_FUSE_TICKS, SCOPE_TICKS, WEAPONS } from "../shared/weapons.ts";
+import { Arm, GRENADE_FUSE_TICKS, SCOPE_TICKS, Slot, WEAPONS } from "../shared/weapons.ts";
 import type { Controls } from "./controls.ts";
 import type { Hud } from "./hud.ts";
 import type { Sound } from "./sound.ts";
@@ -124,14 +125,14 @@ export class Game {
         id, ...this.positionOf(p),
         yaw: this.predict.value(p, "yaw"), pitch: this.predict.value(p, "pitch"), height: this.predict.value(p, "height"),
         forward: -p.vx * Math.sin(p.yaw) - p.vz * Math.cos(p.yaw), right: p.vx * Math.cos(p.yaw) - p.vz * Math.sin(p.yaw),
-        grounded: p.grounded, sliding: p.slideTicks > 0, dashing: p.dashTicks > 0, arm: armOf(p), skin: skinIn(handOf(p), p), armor: p.armor, alive: p.alive,
+        grounded: p.grounded, sliding: p.slideTicks > 0, dashing: p.dashTicks > 0, arm: armOf(p), skin: skinIn(handOf(p), p), armor: p.armor, shielded: isShieldUp(p), alive: p.alive,
       }));
   }
 
   private heldWeapon(): HeldWeapon {
     const s = this.sim;
     return {
-      healing: s.healing, aim: s.scopeTicks / SCOPE_TICKS, arm: armOf(s), skin: skinIn(handOf(s), this.self), speed: Math.hypot(s.vx, s.vz), grounded: s.grounded, empty: ammoOf(s, handOf(s)) === 0, cooking: s.cookTicks / GRENADE_FUSE_TICKS,
+      healing: s.healing, aim: s.scopeTicks / SCOPE_TICKS, arm: armOf(s), skin: skinIn(handOf(s), this.self), speed: Math.hypot(s.vx, s.vz), grounded: s.grounded, empty: ammoOf(s, handOf(s)) === 0, raised: isShieldUp(s), cooking: s.cookTicks / GRENADE_FUSE_TICKS,
       reloading: s.reloadTicks > 0 ? 1 - s.reloadTicks / WEAPONS[armOf(s)]!.reloadTicks : 0,
     };
   }
@@ -198,12 +199,22 @@ export class Game {
       for (const to of m.to) { view.tracer({ ...m.from, y: m.from.y - 0.2 }, to); view.impact(to, "wall"); }
     });
     this.on("hit", (m) => {
+      if (m.blocked > 0) {
+        view.shieldHit(m.at, m.broke);
+        view.damage(m.at, m.blocked, "shield");
+        sound.clang(m.broke, this.volumeAt(m.at));
+      }
+      if (m.damage === 0) { return; }
       hud.hit(m.head, m.killed);
       if (m.killed) { sound.kill(); } else { sound.hit(m.head); }
       view.impact(m.at, m.head ? "head" : "body");
       view.damage(m.at, m.damage, m.killed ? "kill" : m.head ? "head" : "body");
     });
     this.on("hurt", (m) => {
+      if (m.blocked > 0) { view.jolt(); sound.clang(m.broke); }
+      // Nothing is left to hold, so the main weapon comes out by itself.
+      if (m.broke && this.sim.slot === Slot.SECONDARY) { controls.take(Slot.PRIMARY); }
+      if (m.damage === 0) { return; }
       const eye = eyeOf(this.sim);
       const bearing = Math.atan2(-(m.from.x - eye.x), -(m.from.z - eye.z));
       hud.hurt(controls.yaw - bearing);

@@ -266,6 +266,30 @@ describe("DuelRoom", () => {
     expect(ctx.player(1).utilities).toBe(1);
   });
 
+  test("a raised shield takes the damage until it breaks, and the rest goes through", async () => {
+    const ctx = await setup();
+    ctx.clients[1]!.send("loadout", [Arm.RIFLE, Arm.SHIELD, Arm.KNIFE, Arm.GRENADE]);
+    await goLive(ctx);
+    const [hits, hurts]: [any[], any[]] = [[], []];
+    ctx.clients[0]!.onMessage("hit", (m: any) => hits.push(m));
+    ctx.clients[1]!.onMessage("hurt", (m: any) => hurts.push(m));
+    send(ctx, 1, { slot: Slot.SECONDARY, yaw: Math.PI }, 20);
+    await until("shield up", () => ctx.player(1).slot === Slot.SECONDARY && ctx.player(1).cooldown === 0);
+    // The shooter has to see the turn first, because shots are judged by what was on their screen.
+    await sleep(200);
+    send(ctx, 0, { buttons: Button.FIRE, pitch: -0.1 });
+    await until("block", () => ctx.player(1).secondaryAmmo === 103);
+    expect(ctx.player(1)).toMatchObject({ hp: MAX_HP, hurt: false });
+    ctx.player(1).secondaryAmmo = 7;
+    send(ctx, 0, { pitch: -0.1 }, 8);
+    send(ctx, 0, { buttons: Button.FIRE, pitch: -0.1 });
+    await until("break", () => ctx.player(1).secondaryAmmo === 0);
+    expect(ctx.player(1).hp).toBe(MAX_HP - 10);
+    await until("messages", () => hits.length === 2 && hurts.length === 2);
+    expect(hits.map((m) => [m.damage, m.blocked, m.broke])).toEqual([[0, 17, false], [10, 7, true]]);
+    expect(hurts.map((m) => [m.damage, m.blocked, m.broke])).toEqual([[0, 17, false], [10, 7, true]]);
+  });
+
   test("leaving hands the match over, then the room reopens", async () => {
     const ctx = await setup();
     await goLive(ctx);

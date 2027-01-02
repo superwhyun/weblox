@@ -7,7 +7,7 @@ export const SLOT_COUNT = 4;
 
 /** Index into WEAPONS. */
 export const Arm = {
-  RIFLE: 0, PISTOL: 1, KNIFE: 2, GRENADE: 3, SHOTGUN: 4, SNIPER: 5, LAUNCHER: 6, SMG: 7, HAMMER: 8, SMOKE: 9, KATANA: 10, MEDKIT: 11,
+  RIFLE: 0, PISTOL: 1, KNIFE: 2, GRENADE: 3, SHOTGUN: 4, SNIPER: 5, LAUNCHER: 6, SMG: 7, HAMMER: 8, SMOKE: 9, KATANA: 10, MEDKIT: 11, SHIELD: 12,
 } as const;
 
 const ticks = (seconds: number): number => Math.round(seconds * TICK_RATE);
@@ -17,7 +17,7 @@ export interface WeaponSpec {
   /** What it is for, shown where weapons are chosen. */
   role: string;
   slot: number;
-  kind: "gun" | "melee" | "grenade" | "rocket" | "heal";
+  kind: "gun" | "melee" | "grenade" | "rocket" | "heal" | "shield";
   automatic: boolean;
   /** Per bullet, per swing, or at the centre of an explosion. */
   damage: number;
@@ -25,11 +25,14 @@ export interface WeaponSpec {
   backstab?: number;
   /** Damage anywhere within the blast, for a weapon whose `damage` needs a direct hit. */
   splash?: number;
+  /** Factor on walking speed while the weapon is in hand. Without it nothing changes. */
+  carrySpeed?: number;
   /** Bullets per shot. */
   pellets: number;
   headMultiplier: number;
   range: number;
   cooldownTicks: number;
+  /** Rounds, or for a shield the damage it can take in one round of the match. */
   magazine: number;
   reloadTicks: number;
   /** Cone half-angle in radians: standing still, plus extra while moving or airborne. */
@@ -103,6 +106,11 @@ export const WEAPONS: readonly WeaponSpec[] = [
   {
     label: "회복 키트", role: "2.5초 동안 써서 40 회복, 2회", slot: Slot.UTILITY, pellets: 1, zoom: 1, scoped: false, kind: "heal", automatic: false,
     damage: 0, headMultiplier: 1, range: 0, cooldownTicks: ticks(0.5), magazine: 2, reloadTicks: 0,
+    spread: 0, moveSpread: 0, airSpread: 0, kick: 0,
+  },
+  {
+    label: "방패", role: "들면 정면 방어, 라운드당 120", slot: Slot.SECONDARY, pellets: 1, zoom: 1, scoped: false, kind: "shield", automatic: false,
+    damage: 0, carrySpeed: 0.6, headMultiplier: 1, range: 0, cooldownTicks: ticks(0.2), magazine: 120, reloadTicks: 0,
     spread: 0, moveSpread: 0, airSpread: 0, kick: 0,
   },
 ];

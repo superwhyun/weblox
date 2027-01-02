@@ -9,6 +9,7 @@ import {
   launchRocket, ROCKET_BLAST_RADIUS, SELF_DAMAGE_SCALE, SMOKE_TICKS, stepGrenade, stepRocket, throwGrenade, type GrenadeBody,
 } from "../src/shared/grenade.ts";
 import { armedWith, stepPlayer, type SimState } from "../src/shared/player.ts";
+import { blastCover, isCovered, isShieldUp, splitHit } from "../src/shared/shield.ts";
 import type { Vec3 } from "../src/shared/vec.ts";
 import { Arm, armsFor, DEFAULT_LOADOUT, HEAL_AMOUNT, Slot, WEAPONS, type Loadout } from "../src/shared/weapons.ts";
 import { randomLoadout } from "../src/server/bot/loadouts.ts";
@@ -26,9 +27,11 @@ const brainFor = (level: BotLevel, seed = 5) => new BotBrain(SKILLS[level], nav,
 function duel(levels: [BotLevel, BotLevel], seed: number, loadouts: [Loadout, Loadout] = [DEFAULT_LOADOUT, DEFAULT_LOADOUT]) {
   const bodies = [0, 1].map((i) => makePlayer({ ...SPAWNS[i as 0 | 1], ...armedWith(loadouts[i]!) })) as [SimState, SimState];
   const hp: [number, number] = [MAX_HP, MAX_HP];
-  const hurt = (i: 0 | 1, damage: number) => {
-    if (damage <= 0) { return; }
-    hp[i] -= absorbed(damage, bodies[i].armor);
+  const hurt = (i: 0 | 1, damage: number, cover = 0) => {
+    const { blocked, through } = splitHit(damage, cover, cover > 0 ? bodies[i].secondaryAmmo : 0);
+    if (blocked > 0) { bodies[i].secondaryAmmo -= blocked; used.add(Arm.SHIELD); }
+    if (through <= 0) { return; }
+    hp[i] -= absorbed(through, bodies[i].armor);
     Object.assign(bodies[i], { hurt: true, healing: 0 });
   };
   const brains = levels.map((l, i) => {
@@ -43,7 +46,7 @@ function duel(levels: [BotLevel, BotLevel], seed: number, loadouts: [Loadout, Lo
   for (let tick = 0; tick < 90 * 60; tick++) {
     for (const i of [0, 1] as const) {
       const other = bodies[(1 - i) as 0 | 1];
-      const foe = { ...other, yaw: yaws[1 - i]! };
+      const foe = { ...other, yaw: yaws[1 - i]!, shielded: isShieldUp(other) };
       const cmd = brains[i]!.think(bodies[i], foe, smokes, hp[i]);
       yaws[i] = cmd.yaw;
       const action = stepPlayer(bodies[i], cmd, DT, ARENA);
@@ -53,14 +56,16 @@ function duel(levels: [BotLevel, BotLevel], seed: number, loadouts: [Loadout, Lo
       if (action.kind === "heal") { hp[i] = Math.min(MAX_HP, hp[i] + HEAL_AMOUNT); bodies[i].hurt = hp[i] < MAX_HP; continue; }
       brains[1 - i]!.hear(bodies[i]);
       if (action.kind === "rocket") { flying.push({ arm: action.arm, owner: i, body: launchRocket(bodies[i], cmd.yaw, cmd.pitch) }); continue; }
-      hurt((1 - i) as 0 | 1, resolveShots(bodies[i], cmd.yaw, cmd.pitch, action, foe, ARENA).reduce((sum, r) => sum + r.damage, 0));
+      const shots = resolveShots(bodies[i], cmd.yaw, cmd.pitch, action, foe, ARENA);
+      hurt((1 - i) as 0 | 1, shots.reduce((sum, r) => sum + r.damage, 0), shots.some((r) => r.blocked) ? 1 : 0);
     }
     flying = flying.map((f) => ({ ...f, body: f.arm === Arm.LAUNCHER ? stepRocket(f.body, DT, bodies[(1 - f.owner) as 0 | 1], ARENA) : stepGrenade(f.body, DT, ARENA) }));
     for (const { arm, owner, body } of flying.filter((f) => f.body.fuse <= 0)) {
       if (arm === Arm.SMOKE) { smokes.push({ x: body.x, y: body.y, z: body.z, ticks: SMOKE_TICKS }); }
       if (arm !== Arm.LAUNCHER) { continue; }
       for (const i of [0, 1] as const) {
-        hurt(i, rocketDamage(body, bodies[i], body.direct === true && i !== owner, WEAPONS[arm]!, ROCKET_BLAST_RADIUS, ARENA) * (i === owner ? SELF_DAMAGE_SCALE : 1));
+        hurt(i, rocketDamage(body, bodies[i], body.direct === true && i !== owner, WEAPONS[arm]!, ROCKET_BLAST_RADIUS, ARENA) * (i === owner ? SELF_DAMAGE_SCALE : 1),
+          blastCover({ ...bodies[i], yaw: yaws[i]!, shielded: isShieldUp(bodies[i]) }, body));
       }
     }
     flying = flying.filter((f) => f.body.fuse > 0);
@@ -190,6 +195,8 @@ describe("the whole arsenal", () => {
   const kits: [string, Loadout][] = [
     ...armsFor(Slot.PRIMARY).map((arm): [string, Loadout] => [WEAPONS[arm]!.label, [arm, standard[1], standard[2], standard[3]]]),
     ["기관단총", [Arm.RIFLE, Arm.SMG, Arm.KNIFE, Arm.GRENADE]],
+    ["방패", [Arm.RIFLE, Arm.SHIELD, Arm.KNIFE, Arm.GRENADE]],
+    ["산탄총, 방패, 망치", [Arm.SHOTGUN, Arm.SHIELD, Arm.HAMMER, Arm.GRENADE]],
     ["회복 키트", [Arm.RIFLE, Arm.PISTOL, Arm.KNIFE, Arm.MEDKIT]],
     ["경량 방어구", [Arm.RIFLE, Arm.PISTOL, Arm.KNIFE, Arm.GRENADE, Armor.LIGHT]],
     ["중량 방어구", [Arm.RIFLE, Arm.PISTOL, Arm.KNIFE, Arm.GRENADE, Armor.HEAVY]],
@@ -250,6 +257,37 @@ describe("the whole arsenal", () => {
     expect(choice([Arm.LAUNCHER, Arm.SMG, Arm.KNIFE, Arm.GRENADE], 9)).toBe(Slot.PRIMARY);
     expect(choice([Arm.SHOTGUN, Arm.PISTOL, Arm.KNIFE, Arm.GRENADE], 1.5)).toBe(Slot.PRIMARY);
     expect(choice([Arm.SHOTGUN, Arm.PISTOL, Arm.KNIFE, Arm.GRENADE], 15)).toBe(Slot.SECONDARY);
+  });
+
+  test("with a shield, closes in behind it or reloads, but never waits behind it out of reach", () => {
+    const choice = (loadout: Loadout, gap: number, over: Partial<SimState> = {}) => {
+      const brain = brainFor("normal");
+      brain.startRound(0, SPAWNS[1]);
+      return brain.think(makePlayer({ x: -19, z: 4, ...armedWith(loadout), ...over }), makePlayer({ x: -19, z: 4 - gap })).slot;
+    };
+    const rifle: Loadout = [Arm.RIFLE, Arm.SHIELD, Arm.KNIFE, Arm.GRENADE];
+    expect(choice(rifle, 8)).toBe(Slot.PRIMARY);
+    expect(choice(rifle, 5, { primaryAmmo: 0 })).toBe(Slot.SECONDARY);
+    expect(choice(rifle, 5, { primaryAmmo: 0, secondaryAmmo: 0 })).toBe(Slot.PRIMARY);
+    expect(choice(rifle, 14, { primaryAmmo: 0 })).toBe(Slot.PRIMARY);
+    expect(choice([Arm.SHOTGUN, Arm.SHIELD, Arm.KNIFE, Arm.GRENADE], 15)).toBe(Slot.SECONDARY);
+    expect(choice([Arm.LAUNCHER, Arm.SHIELD, Arm.KNIFE, Arm.GRENADE], 4)).toBe(Slot.PRIMARY);
+  });
+
+  test("walks around a raised shield until it can hit from the side", () => {
+    const flanked = (shielded: boolean) => Array.from({ length: 10 }, (_, seed) => {
+      const brain = brainFor("normal", seed + 1);
+      brain.startRound(0, SPAWNS[1]);
+      const body = makePlayer({ x: -19, z: 3 });
+      const foe = { ...makePlayer({ x: -19, z: -3 }), yaw: Math.PI, shielded };
+      for (let i = 0; i < 240; i++) {
+        stepPlayer(body, brain.think(body, foe), DT, ARENA);
+        if (!isCovered({ ...foe, shielded: true }, body)) { return true; }
+      }
+      return false;
+    }).filter(Boolean).length;
+    expect(flanked(true)).toBeGreaterThanOrEqual(9);
+    expect(flanked(false)).toBeLessThan(flanked(true));
   });
 
   test("covers an empty main weapon with smoke, and heals only once it has lost sight", () => {

@@ -2,6 +2,7 @@ import type { Box } from "./arena.ts";
 import { rayBox, rayWorld } from "./collision.ts";
 import { HEAD_HALF_WIDTH, HEAD_SIZE, PLAYER_HALF_WIDTH } from "./constants.ts";
 import { eyeOf, isScoped, type Action, type SimState } from "./player.ts";
+import { isCovered } from "./shield.ts";
 import { along, directionFrom, distance, type Vec3 } from "./vec.ts";
 import { WEAPONS, type WeaponSpec } from "./weapons.ts";
 
@@ -9,9 +10,9 @@ import { WEAPONS, type WeaponSpec } from "./weapons.ts";
 const MELEE_PADDING = 0.35;
 
 /** `yaw` is where the target looks. Without it nobody counts as behind them. */
-export interface TargetPose extends Vec3 { height: number; yaw?: number; }
+export interface TargetPose extends Vec3 { height: number; yaw?: number; /** Holds a raised shield. */ shielded?: boolean; }
 /** `head` marks any critical hit: one in the head, or a stab in the back. */
-export interface ShotResult { from: Vec3; to: Vec3; hit: boolean; head: boolean; damage: number; }
+export interface ShotResult { from: Vec3; to: Vec3; hit: boolean; head: boolean; damage: number; /** Struck a raised shield, where no hit is critical. */ blocked: boolean; }
 
 /** Being behind someone means within 60 degrees of the line straight out of their back. */
 const BACK_COSINE = Math.cos(Math.PI / 3);
@@ -64,7 +65,7 @@ export function resolveShot(
   const from = eyeOf(shooter);
   const dir = shotDirection(shooter, yaw, pitch, action, pellet);
   const wall = rayWorld(from, dir, weapon.range, boxes);
-  const miss: ShotResult = { from, to: along(from, dir, wall), hit: false, head: false, damage: 0 };
+  const miss: ShotResult = { from, to: along(from, dir, wall), hit: false, head: false, damage: 0, blocked: false };
   if (!target) { return miss; }
 
   const pad = action.kind === "melee" ? MELEE_PADDING : 0;
@@ -76,12 +77,15 @@ export function resolveShot(
   const at = Math.min(bodyAt, headAt);
   if (at >= wall) { return miss; }
 
+  if (isCovered(target, shooter)) {
+    return { from, to: along(from, dir, at), hit: true, head: false, damage: weapon.damage, blocked: true };
+  }
   if (action.stab && weapon.backstab && isBehind(shooter, target)) {
-    return { from, to: along(from, dir, at), hit: true, head: true, damage: weapon.backstab };
+    return { from, to: along(from, dir, at), hit: true, head: true, damage: weapon.backstab, blocked: false };
   }
   const head = headAt < bodyAt && weapon.headMultiplier > 1;
   const damage = Math.round(weapon.damage * (head ? weapon.headMultiplier : 1));
-  return { from, to: along(from, dir, at), hit: true, head, damage };
+  return { from, to: along(from, dir, at), hit: true, head, damage, blocked: false };
 }
 
 /** Distance from an explosion to a target's chest, or Infinity when it is out of reach or behind a wall. */

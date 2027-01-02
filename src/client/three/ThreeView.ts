@@ -23,6 +23,8 @@ const DUST_INTERVAL = 0.06;
 /** Size of the weapon pictures in the menu, in pixels. Nothing is enlarged so far that a picture shows less than `smallest` metres. */
 const PICTURE = { width: 384, height: 176, smallest: 0.38, ink: 3.4, background: "#dfe6ee" } as const;
 
+const SPARK = [["#123a63", 1.12], ["#7fd8ff", 1], ["#ffffff", 0.5]] as const;
+
 export class ThreeView implements GameView {
   private readonly world = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 900);
@@ -91,7 +93,12 @@ export class ThreeView implements GameView {
   attack(arm: number, stab = false): void { this.hands.fire(arm, stab); }
   playerAttack(id: string, arm: number): void { this.avatars.get(id)?.attack(arm); }
   tracer(from: Vec3, to: Vec3): void { this.effects.tracer(from, to); }
-  damage(at: Vec3, amount: number, kind: "body" | "head" | "kill"): void { this.effects.damage(at, amount, kind); }
+  damage(at: Vec3, amount: number, kind: "body" | "head" | "kill" | "shield"): void { this.effects.damage(at, amount, kind); }
+  jolt(): void { this.hands.jolt(); }
+  shieldHit(at: Vec3, broke: boolean): void {
+    this.effects.star(at, broke ? 0.5 : 0.24, broke ? 0.25 : 0.14, SPARK);
+    this.effects.chips(at, "#9fe3ff", broke ? 26 : 5, broke ? 8 : 4);
+  }
   explosion(at: Vec3, radius: number): void { this.effects.explosion(at, radius); }
 
   impact(at: Vec3, kind: Impact): void {
@@ -113,7 +120,12 @@ export class ThreeView implements GameView {
     return this.portrait(new THREE.Group().add(bust));
   }
 
-  picture(arm: number, skin: SkinKey | null): string { return this.portrait(createWeapon(arm, PICTURE.ink, skin).root); }
+  picture(arm: number, skin: SkinKey | null): string { 
+    const { root } = createWeapon(arm, PICTURE.ink, skin);
+    // Pictures show the right side, where a shield is only a thin line.
+    if (arm === Arm.SHIELD) { root.rotation.y = -Math.PI * 0.38; }
+    return this.portrait(new THREE.Group().add(root));
+  }
 
   /** Drawn on the game's own canvas between two frames, and copied before anyone sees it. */
   private portrait(root: THREE.Object3D): string {
