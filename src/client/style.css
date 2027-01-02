@@ -85,6 +85,21 @@ button.quiet.warn { color: white; text-shadow: var(--inked-thin); background: va
 .banner { position: absolute; left: 0; right: 0; top: 23%; text-align: center; opacity: 0; transition: opacity 180ms; }
 .banner.on { opacity: 1; }
 .banner strong { display: block; font-weight: 400; font-size: clamp(3rem, 9vw, 6.5rem); line-height: 1; }
+.banner figure { width: fit-content; margin: 0.9rem auto 0; overflow: hidden; color: var(--ink); background: var(--paper); text-shadow: none;
+  border: 4px solid var(--ink); border-radius: 8px 22px 6px 20px; box-shadow: 0 6px 0 var(--ink); animation: kill-card 260ms var(--out); }
+.banner img { display: block; width: auto; height: min(26vh, 13rem); border-bottom: 3px solid var(--ink); }
+.banner figcaption { display: flex; flex-direction: column; padding: 0.35rem 1rem 0.45rem; }
+.banner small { font: 700 0.9rem var(--body); color: var(--ink-soft); }
+.banner b { font-weight: 400; font-size: 1.7rem; line-height: 1.1; }
+@keyframes kill-card { from { opacity: 0; transform: scale(0.8); } }
+.replay-note { display: none; position: absolute; left: 1.2rem; top: 1.1rem; margin: 0; padding: 0.3rem 0.8rem; font-size: 1.05rem; background: var(--danger); border: 3px solid var(--ink); border-radius: 5px 11px 6px 12px; text-shadow: var(--inked-thin); }
+.replaying .replay-note { display: block; }
+.replaying :is(.crosshair, .health, .arms, .time-bar, .scope, .sight, .hitmark, .hurt, .hurt-dir, .net) { visibility: hidden !important; }
+.replaying .banner { top: 4.2rem; }
+.replaying .banner strong { font-size: clamp(1.6rem, 4vw, 2.6rem); }
+.replaying .banner figure { position: fixed; left: 50%; bottom: 1.6rem; display: flex; align-items: center; margin: 0; transform: translateX(-50%); animation: none; }
+.replaying .banner img { height: min(15vh, 6.5rem); border: 0; border-right: 3px solid var(--ink); }
+.replaying .banner figcaption { text-align: left; }
 .banner span { display: inline-block; margin-top: 0.5rem; font-size: 1.3rem; }
 .health { position: absolute; left: 2rem; bottom: 1.6rem; display: flex; align-items: flex-end; gap: 0.9rem; }
 .health > span { font-size: 3.6rem; line-height: 0.9; min-width: 2.4em; }
@@ -101,4 +116,4 @@ button.quiet.warn { color: white; text-shadow: var(--inked-thin); background: va
 #slots li.out { opacity: 0.4; }
 .net { position: absolute; left: 0.8rem; top: 0.5rem; margin: 0; font: 600 0.75rem var(--body); opacity: 0.9; text-shadow: none; color: var(--ink); }
 @media (max-width: 760px) { .side { width: 7.5rem; } .bar { display: none; } #slots { font-size: 0.75rem; } }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

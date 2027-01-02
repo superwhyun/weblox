@@ -17,6 +17,8 @@ export interface CameraPose extends Vec3 {
 
 export interface PlayerPose extends Vec3 {
   id: string;
+  /** The local player, who wears the other colour. Only replays show them. */
+  own: boolean;
   yaw: number;
   pitch: number;
   height: number;

@@ -120,6 +120,27 @@ try {
   await b.screenshot({ path: `${SHOTS}skins-6-opponent-lava.png` });
   check("a skin for the rifle leaves the katana alone", room.state.players.get(idA).melee === Arm.KATANA && room.state.players.get(idA).meleeSkin === 0);
 
+  await a.evaluate(() => { (window as any).__duel.controls.yaw = 0; });
+  await a.waitForTimeout(1500);
+  room.state.players.get(idB).hp = 1;
+  room.pendingHits.push({ attackerId: idA, victimId: idB, arm: Arm.RIFLE, damage: 50, head: false, at: { x: -19, y: 1, z: -1.3 }, from: { x: -19, y: 1, z: 1.3 } });
+  while (room.match.phase !== "roundEnd") { await new Promise((done) => setTimeout(done, 5)); }
+  // Without a graphics card the pictures take longer than the break between two rounds.
+  room.setMatch({ ...room.match, ticksLeft: 60 * 40 });
+  await Promise.all([a, b].map((page) => page.waitForSelector("#kill", { state: "visible" })));
+  const cards = await Promise.all([a, b].map((page) => page.locator("#kill figcaption > *").allInnerTexts()));
+  check("both see the weapon that won the round", cards.join("/") === "내 무기,용암 돌격소총/skinner의 무기,용암 돌격소총", cards);
+  await Promise.all([a, b].map((page) => page.waitForSelector("#hud.replaying")));
+  await a.waitForTimeout(2200);
+  await Promise.all([a.screenshot({ path: `${SHOTS}skins-7-winner.png` }), b.screenshot({ path: `${SHOTS}skins-8-loser.png` })]);
+  await a.evaluate(() => { const c = (window as any).__duel.controls; c.tapped |= 16; });
+  const jump = await a.waitForSelector("#hud:not(.replaying)").then(() => true);
+  check("jumping skips the replay only for the one who jumps", jump && await b.isVisible("#hud.replaying"));
+  room.setMatch({ ...room.match, ticksLeft: 1 });
+  await Promise.all([a, b].map((page) => page.waitForSelector("#kill", { state: "hidden" })));
+  check("the replay ends with the round", await b.isHidden("#hud.replaying"));
+  check("the weapon is gone when the next round starts", room.state.phase !== "roundEnd", room.state.phase);
+
   nfts = null;
   await a.waitForTimeout(15_000);
   await a.reload();

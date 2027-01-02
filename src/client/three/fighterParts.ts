@@ -18,6 +18,8 @@ const CELL = 0.02;
 const LINE = 2.6;
 
 const cloth = toonMaterial("red", { gloss: 22, brush: 0.06, brushScale: 5, lift: 0.22 });
+/** What the local player wears in a replay, in the colour of their own score. */
+const ownCloth = toonMaterial("blue", { gloss: 22, brush: 0.06, brushScale: 5, lift: 0.22 });
 const visor = toonMaterial("visor", { gloss: 40, brush: 0.05, brushScale: 5, lift: 0.15 });
 
 interface Piece { sdf: Sdf; centre: Triple; reach: Triple; material?: THREE.Material; }
@@ -75,6 +77,12 @@ function buildParts() {
       { sdf: blend(0.03, capsule([0, -FOREARM, 0], [0, -FOREARM - 0.02, 0], 0.08)), centre: [0, -FOREARM - 0.01, 0], reach: [0.12, 0.13, 0.12] },
     ),
   };
+}
+/** Dresses a copy of the parts in one of the two colours. */
+export function recolour(figure: THREE.Object3D, own: boolean): void {
+  figure.traverse((part) => {
+    if (part instanceof THREE.Mesh && (part.material === cloth || part.material === ownCloth)) { part.material = own ? ownCloth : cloth; }
+  });
 }
 export type FighterParts = ReturnType<typeof buildParts>;
 
