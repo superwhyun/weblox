@@ -6,6 +6,7 @@ import { EYE_OFFSET, INTERP_DELAY_MS } from "../shared/constants.ts";
 import type { ServerMessages } from "../shared/messages.ts";
 import { ammoOf, armOf, eyeOf, handOf, isScoped, SIM_FIELDS, stepPlayer, type Action, type Command, type SimState } from "../shared/player.ts";
 import type { DuelState, Grenade, Player, PlayerInput } from "../shared/schema.ts";
+import { skinIn } from "../shared/skins.ts";
 import { distance, type Vec3 } from "../shared/vec.ts";
 import { Arm, GRENADE_FUSE_TICKS, SCOPE_TICKS, WEAPONS } from "../shared/weapons.ts";
 import type { Controls } from "./controls.ts";
@@ -123,14 +124,14 @@ export class Game {
         id, ...this.positionOf(p),
         yaw: this.predict.value(p, "yaw"), pitch: this.predict.value(p, "pitch"), height: this.predict.value(p, "height"),
         forward: -p.vx * Math.sin(p.yaw) - p.vz * Math.cos(p.yaw), right: p.vx * Math.cos(p.yaw) - p.vz * Math.sin(p.yaw),
-        grounded: p.grounded, sliding: p.slideTicks > 0, dashing: p.dashTicks > 0, arm: armOf(p), armor: p.armor, alive: p.alive,
+        grounded: p.grounded, sliding: p.slideTicks > 0, dashing: p.dashTicks > 0, arm: armOf(p), skin: skinIn(handOf(p), p), armor: p.armor, alive: p.alive,
       }));
   }
 
   private heldWeapon(): HeldWeapon {
     const s = this.sim;
     return {
-      healing: s.healing, aim: s.scopeTicks / SCOPE_TICKS, arm: armOf(s), speed: Math.hypot(s.vx, s.vz), grounded: s.grounded, empty: ammoOf(s, handOf(s)) === 0, cooking: s.cookTicks / GRENADE_FUSE_TICKS,
+      healing: s.healing, aim: s.scopeTicks / SCOPE_TICKS, arm: armOf(s), skin: skinIn(handOf(s), this.self), speed: Math.hypot(s.vx, s.vz), grounded: s.grounded, empty: ammoOf(s, handOf(s)) === 0, cooking: s.cookTicks / GRENADE_FUSE_TICKS,
       reloading: s.reloadTicks > 0 ? 1 - s.reloadTicks / WEAPONS[armOf(s)]!.reloadTicks : 0,
     };
   }

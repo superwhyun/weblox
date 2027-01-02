@@ -16,9 +16,11 @@ export function rewardBank(env: Env = process.env): Metanomic | null {
   return Metanomic.fromEnv({ ...env, METANOMIC_API_URL: env.METANOMIC_API_URL || API_URL });
 }
 
+export const apiUrl = (env: Env = process.env): string => (env.METANOMIC_API_URL || API_URL).replace(/\/+$/, "");
+
 /** Works without a key, because balances are public. */
 export const balances = (env: Env = process.env): Balances =>
-  new Balances((env.METANOMIC_API_URL || API_URL).replace(/\/+$/, ""), env.METANOMIC_ASSET_ID || ASSET_ID);
+  new Balances(apiUrl(env), env.METANOMIC_ASSET_ID || ASSET_ID);
 
 export function chainId(env: Env = process.env): number {
   const id = Number(env.METANOMIC_CHAIN_ID || CHAIN_ID);

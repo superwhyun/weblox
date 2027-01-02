@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { ARENA_HALF_X, ARENA_HALF_Z } from "../../shared/arena.ts";
 import { GRENADE_RADIUS } from "../../shared/grenade.ts";
+import { SKINS, type SkinKey } from "../../shared/skins.ts";
 import type { Vec3 } from "../../shared/vec.ts";
 import type { Frame, GameView, Impact } from "../view.ts";
 import { createArena } from "./arenaLook.ts";
@@ -45,10 +46,12 @@ export class ThreeView implements GameView {
     this.resize();
     // Compile every shader now, so that the first shot does not stutter.
     const warmUp = new Avatar();
-    this.world.add(warmUp.root);
-    this.gl.compile(this.world, this.camera);
-    this.gl.compile(this.hands.scene, this.hands.camera);
-    this.world.remove(warmUp.root);
+    for (const [scene, camera, extra] of [[this.world, this.camera, [warmUp.root]], [this.hands.scene, this.hands.camera, []]] as const) {
+      const passing = [...extra, ...SKINS.map(({ key }) => createWeapon(Arm.RIFLE, 1, key).root)];
+      scene.add(...passing);
+      this.gl.compile(scene, camera);
+      scene.remove(...passing);
+    }
   }
 
   drawFrame(dt: number, { camera, weapon, players, grenades, smokes }: Frame): void {
@@ -110,7 +113,7 @@ export class ThreeView implements GameView {
     return this.portrait(new THREE.Group().add(bust));
   }
 
-  picture(arm: number): string { return this.portrait(createWeapon(arm, PICTURE.ink).root); }
+  picture(arm: number, skin: SkinKey | null): string { return this.portrait(createWeapon(arm, PICTURE.ink, skin).root); }
 
   /** Drawn on the game's own canvas between two frames, and copied before anyone sees it. */
   private portrait(root: THREE.Object3D): string {

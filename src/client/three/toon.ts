@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { NOISE_GLSL } from "./noise.ts";
-import { RAMPS, type RampName } from "./palette.ts";
+import { CELLULAR_GLSL, NOISE_GLSL } from "./noise.ts";
+import { RAMPS, type Ramp, type RampName } from "./palette.ts";
 
 /** Screen size shared by every ink shader. Ink widths are in pixels at a height of 720. */
 export const inkScreen = { value: new THREE.Vector2(1280, 720) };
@@ -16,16 +16,18 @@ export interface ToonOptions {
   haze?: number;
   /** Least amount of light, so that a character never sinks into shadow. */
   lift?: number;
+  /** Shader code that paints over `tone`. It may use `vLocal`, `normal`, `ramp`, and the noise functions. */
+  pattern?: string;
 }
 
 /** Shades with four hand-picked tones instead of a smooth gradient. */
-export function toonMaterial(name: RampName, o: ToonOptions = {}): THREE.MeshLambertMaterial {
+export function toonMaterial(paint: RampName | Ramp, o: ToonOptions = {}): THREE.MeshLambertMaterial {
   const material = new THREE.MeshLambertMaterial({
     map: o.map ?? null, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
   });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
-      ramp: { value: RAMPS[name].map((c) => new THREE.Color(c)) },
+      ramp: { value: (typeof paint === "string" ? RAMPS[paint] : paint).map((c) => new THREE.Color(c)) },
       gloss: { value: o.gloss ?? 0 },
       brush: { value: new THREE.Vector2(o.brush ?? 0.1, o.brushScale ?? 3) },
       haze: { value: o.haze ?? 0 },
@@ -40,7 +42,8 @@ export function toonMaterial(name: RampName, o: ToonOptions = {}): THREE.MeshLam
         uniform vec3 ramp[4];
         uniform vec2 brush;
         uniform float gloss, haze, lift;
-        ${NOISE_GLSL}`)
+        ${NOISE_GLSL}
+        ${o.pattern ? CELLULAR_GLSL : ""}`)
       .replace("#include <map_fragment>", `
         vec3 paint = vec3(1.);
         #ifdef USE_MAP
@@ -53,6 +56,7 @@ export function toonMaterial(name: RampName, o: ToonOptions = {}): THREE.MeshLam
         vec3 tone = mix(ramp[0], ramp[1], smoothstep(.1 - soft, .1 + soft, lit));
         tone = mix(tone, ramp[2], smoothstep(.46 - soft, .46 + soft, lit));
         tone = mix(tone, ramp[3], smoothstep(.86 - soft, .86 + soft, lit));
+        ${o.pattern ? `{ ${o.pattern} }` : ""}
         if (gloss > 0.) {
           vec3 halfway = normalize(directionalLights[0].direction + normalize(vViewPosition));
           float shine = pow(max(dot(normal, halfway), 0.), gloss);
@@ -61,7 +65,7 @@ export function toonMaterial(name: RampName, o: ToonOptions = {}): THREE.MeshLam
         outgoingLight = mix(tone * paint, vec3(.36, .68, .95), haze);
         #include <opaque_fragment>`);
   };
-  material.customProgramCacheKey = () => "toon";
+  material.customProgramCacheKey = () => `toon${o.pattern ?? ""}`;
   return material;
 }
 

@@ -21,6 +21,7 @@
     "test:e2e:ranking": "tsx e2e/ranking.ts",
     "test:e2e:wallet": "tsx e2e/wallet.ts",
     "test:e2e:tablet": "tsx e2e/tablet.ts",
+    "test:e2e:skins": "tsx e2e/skins.ts",
     "test:e2e:sounds": "tsx e2e/sounds.ts"
   },
   "dependencies": {

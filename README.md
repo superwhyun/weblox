@@ -91,13 +91,32 @@ CGC는 테스트넷 코인으로 환금성이 없으며, 언제든 공지 없이
 상대가 나가서 이긴 경기는 3라운드 이상 이겼을 때만 인정한다. 서버 전체는 하루 50 CGC까지이다. 하루는 한국 시각 자정에 바뀐다.
 숫자는 `src/shared/rewards.ts`의 `REWARD_RULES`에 있다. 한 사람이 계정을 여러 개 만드는 것은 막지 못하며, 한도가 손실을 제한한다.
 
-### 서버 설정
+## 무기 스킨 NFT
+
+월렛에 WEBLOX의 스킨 NFT가 있으면 무기의 재질이 바뀌고, 상대 화면에도 보인다. 성능은 그대로이다. 가진 스킨은 "장비 고르기"에서 무기마다 고르며, 고르지 않으면 가진 것을 자동으로 입힌다.
+
+메타노믹스 운영자 화면에서 NFT를 등록할 때 아래처럼 적는다. 승인된 뒤에는 바꿀 수 없다.
+
+| 항목 | 값 |
+| --- | --- |
+| 게임 | WEBLOX (`METANOMIC_GAME_ID`와 같은 게임). 다른 게임의 NFT는 인정하지 않는다 |
+| 종류(`itemType`) | `weapon` |
+| 속성 `skin` | `lava`(용암), `gold`(황금), `ice`(얼음) 중 하나 |
+| 속성 `weapon` | `rifle`, `shotgun`, `sniper`, `launcher`, `pistol`, `smg`, `knife`, `hammer`, `katana` 중 하나, 또는 모든 무기에 쓰는 `all` |
+
+도구에는 스킨이 없다. 색이 바뀌면 수류탄과 연막탄을 구별하기 어렵기 때문이다.
+
+서버는 입장할 때와 경기를 시작할 때 보유 여부를 다시 확인한다. 팔거나 옮긴 NFT의 스킨은 그때 풀린다. 조회에 실패하면 쓰던 스킨을 유지한다. 결과는 15초 동안 기억한다.
+
+스킨을 추가하려면 `src/shared/skins.ts`의 `SKINS` 끝에 이름을 넣고 `src/client/three/skins.ts`의 `LOOKS`에 재질을 만든다. 이미 있는 이름은 발행된 NFT에 적혀 있으므로 바꾸거나 순서를 옮기지 않는다.
+
+## 서버 설정
 
 `.env.example`을 `.env`로 복사해 채우고 서버를 다시 시작한다. `.env`는 git에 올라가지 않는다.
 
 | 변수 | 내용 |
 | --- | --- |
-| `METANOMIC_GAME_ID`, `METANOMIC_GAME_KEY` | 운영자 화면의 "게임 서버 연결"에서 받는다. 둘 다 없으면 로그인과 월렛 연결만 되고 보상은 없다 |
+| `METANOMIC_GAME_ID`, `METANOMIC_GAME_KEY` | 운영자 화면의 "게임 서버 연결"에서 받는다. 둘 다 없으면 로그인과 월렛 연결만 되고 보상과 무기 스킨은 없다 |
 | `WEBLOX_ORIGIN` | 플레이어가 접속하는 주소. 운영 값은 `https://weblox.metaverse-standards.kr`이다. `localhost`는 넣지 않아도 항상 된다. 여러 개는 쉼표로 나눈다 |
 | `METANOMIC_API_URL` | 생략하면 `https://metanomics.metaverse-standards.kr/v1` |
 | `METANOMIC_CHAIN_ID` | 생략하면 Ronin Saigon 테스트넷인 202601 |
@@ -125,6 +144,7 @@ Node에 내장된 SQLite를 쓰므로 따로 설치할 것이 없고 Node 22.13 
 | `npm run test:e2e:tablet` | Chrome을 아이패드처럼 설정해 마우스 고정 없는 조작과 터치 조작 확인. 실제 Safari는 따로 확인해야 한다 |
 | `npm run test:e2e:leave` | 대기 중, 경기 중, 경기 후, AI 대결에서 나가기와 빈 방 정리 확인 |
 | `npm run test:e2e:ranking` | Chrome에서 계정 두 개로 대전하고 점수와 순위표 확인 |
+| `npm run test:e2e:skins` | Chrome에서 스킨 고르기, 내 화면과 상대 화면의 스킨 확인. NFT 서버는 모의 |
 | `npm run test:e2e:wallet` | Chrome에서 가입, 로그인, 월렛 연결, 승리 보상 확인. 월렛과 보상 서버는 모의 |
 
 ## 효과음
@@ -142,6 +162,7 @@ Node에 내장된 SQLite를 쓰므로 따로 설치할 것이 없고 Node 22.13 
 - `src/server/bot`: AI 상대. 사람과 같은 입력만 만들어 내므로 이동, 탄약, 재장전 규칙이 똑같이 적용된다.
 - `src/server/accounts`: 계정, 점수, 순위. 다른 로그인 방식은 `identities` 표에 종류를 추가해 같은 계정에 연결한다. 접속자 구분은 `http.ts`의 `visitorOf`가 하며, Cloudflare 터널 뒤에서는 `CF-Connecting-IP`를 쓴다.
 - `src/server/rewards`: 보상 장부와 지급. 장부에 먼저 적고 나서 Metanomic에 요청한다.
+- `src/server/skins`: 월렛의 스킨 NFT 조회.
 - `src/client`: 조작, 소리, 화면 정보. 자기 이동만 미리 계산하고 판정은 서버에 맡긴다.
 - `src/client/login`: 로그인, 월렛 찾기와 서명, 보상 내역.
 - `src/client/audio`: 녹음 재생. `cues.ts`는 소리 목록과 음량, `Mixer.ts`는 거리, 방향, 울림, 겹침 처리.

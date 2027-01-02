@@ -5,7 +5,7 @@ import { CloseCode } from "@colyseus/sdk";
 import { BOT_ID, BOT_LABELS, BOT_LEVELS } from "../shared/bots.ts";
 import { isContested, newMatch, type Phase } from "../shared/match.ts";
 import { ARMOR_SLOT } from "../shared/weapons.ts";
-import { hasKey, identity, type Identity } from "./account.ts";
+import { fetchSkins, hasKey, identity, type Identity } from "./account.ts";
 import { Controls } from "./controls.ts";
 import { Game } from "./game.ts";
 import { byId, Hud } from "./hud.ts";
@@ -28,16 +28,24 @@ const view: GameView = new ThreeView(canvas);
 const controls = new Controls(canvas);
 const sound = new Sound();
 const hud = new Hud();
-const loadout = new LoadoutPanel(byId("menu"), (slot, choice) => (slot === ARMOR_SLOT ? view.armorPicture(choice) : view.picture(choice)));
+const loadout = new LoadoutPanel(byId("menu"), (slot, choice, skin) => (slot === ARMOR_SLOT ? view.armorPicture(choice) : view.picture(choice, skin)));
 const ranking = new RankingPanel(byId("menu"), byId("hud"), () => void accountPanel.refresh());
 /** Members already have a name, so only guests are asked for one. */
 const askForName = (on: boolean): void => { byId("guest-name").hidden = !on; };
 askForName(!hasKey());
 const accountPanel = new AccountPanel(byId("status"), () => byId<HTMLInputElement>("name").value, {
-  onLoad: (isMember) => askForName(!isMember),
+  onLoad: (isMember) => { askForName(!isMember); void loadSkins(); },
   onChange: () => void ranking.refresh(),
 });
 let game: Game | null = null;
+
+let skinRequests = 0;
+/** Only the last answer counts, because the player may have signed out while an earlier one was on its way. */
+async function loadSkins(): Promise<void> {
+  const mine = ++skinRequests;
+  const owned = await fetchSkins().catch((error) => { console.error(error); return null; });
+  if (mine === skinRequests) { loadout.setSkins(owned); }
+}
 
 const setStatus = (text: string): void => { byId("status").textContent = text; };
 
@@ -100,6 +108,7 @@ function showHome(message: string): void {
   forgetSeat();
   game = null;
   loadout.onChange = () => {};
+  loadout.onSkins = () => {};
   controls.onLockChange = () => {};
   controls.unlock();
   hud.show(false);
@@ -139,6 +148,8 @@ async function start(room: DuelConnection): Promise<void> {
   ranking.follow(room);
   room.send("loadout", loadout.loadout);
   loadout.onChange = (wanted) => room.send("loadout", wanted);
+  room.send("skins", loadout.wantedSkins);
+  loadout.onSkins = (wanted) => room.send("skins", wanted);
   syncMenu(room);
   room.onStateChange(() => syncMenu(room));
   const forgetWarning = setUpLeaving(room);

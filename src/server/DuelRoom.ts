@@ -14,6 +14,7 @@ import {
 import type { ServerMessages } from "../shared/messages.ts";
 import { armedWith, freshLoadout, stepPlayer, type Action, type Command } from "../shared/player.ts";
 import { DuelState, Grenade, Player, PlayerInput, Smoke } from "../shared/schema.ts";
+import { cleanWantedSkins, skinCode, skinFor, type OwnedSkins, type WantedSkins } from "../shared/skins.ts";
 import type { Vec3 } from "../shared/vec.ts";
 import { Arm, cleanLoadout, HEAL_AMOUNT, SLOT_COUNT, WEAPONS, type Loadout } from "../shared/weapons.ts";
 import { RankedSeats } from "./accounts/RankedSeats.ts";
@@ -24,6 +25,7 @@ import { NavGrid } from "./bot/NavGrid.ts";
 import { SKILLS } from "./bot/skills.ts";
 import { InputBudget } from "./InputBudget.ts";
 import { cleanName } from "./names.ts";
+import { walletSkins } from "./skins/store.ts";
 
 const MAX_PITCH = Math.PI / 2 - 0.01;
 const TAU = Math.PI * 2;
@@ -67,6 +69,10 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
   private readonly smokeTicks = new Map<string, number>();
   /** What each player wants to carry, from the next round on. */
   private readonly loadouts = new Map<string, Loadout>();
+  /** Wallets of the players who have one, the skins found in them, and what each player picked. */
+  private readonly wallets = new Map<string, string>();
+  private readonly ownedSkins = new Map<string, OwnedSkins>();
+  private readonly wantedSkins = new Map<string, WantedSkins>();
   private readonly ranked = new RankedSeats(accounts);
   /** Set when the server closes the room, so that nobody is charged with leaving. */
   private closing = false;
@@ -79,6 +85,10 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
   messages = {
     rematch: (client: Client) => this.voteRematch(client.sessionId),
     loadout: (client: Client, wanted: unknown) => this.chooseLoadout(client.sessionId, cleanLoadout(wanted)),
+    skins: (client: Client, wanted: unknown) => {
+      this.wantedSkins.set(client.sessionId, cleanWantedSkins(wanted));
+      this.dress(client.sessionId);
+    },
     pause: (_client: Client, on: unknown) => { this.paused = this.brain !== null && on === true; },
   };
 
@@ -97,6 +107,8 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
     const { team } = this.seat(client.sessionId, account?.name ?? cleanName(options?.name));
     this.ranked.join(client.sessionId, team as Team, account);
     this.budgets.set(client.sessionId, new InputBudget());
+    const wallet = account && accounts.walletOf(account.id);
+    if (wallet) { this.wallets.set(client.sessionId, wallet); void this.checkSkins(client.sessionId, wallet); }
   }
 
   private addBot(level: BotLevel) {
@@ -134,6 +146,7 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
     this.state.players.delete(client.sessionId);
     this.budgets.delete(client.sessionId);
     this.loadouts.delete(client.sessionId);
+    for (const kept of [this.wallets, this.ownedSkins, this.wantedSkins]) { kept.delete(client.sessionId); }
     const [rest] = this.state.players.values();
     // If both lost their connection, the network is to blame and nobody gains points.
     if (rest?.connected && !this.closing && isContested(this.match)) { this.settle(rest.team as Team, true); }
@@ -146,6 +159,27 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
   disconnect(closeCode?: number) {
     this.closing = true;
     return super.disconnect(closeCode);
+  }
+
+  /** Asks who owns what. Without an answer everyone keeps the skins they had, because a fault elsewhere is not a sale. */
+  private async checkSkins(id: string, wallet: string): Promise<void> {
+    try {
+      const owned = await walletSkins.of(wallet);
+      // The player may have left in the meantime.
+      if (this.wallets.get(id) !== wallet) { return; }
+      this.ownedSkins.set(id, owned);
+      this.dress(id);
+    } catch (error) {
+      console.error("[skins] not read:", error instanceof Error ? error.message : error);
+    }
+  }
+
+  /** Puts the right skins on the weapons a player carries. */
+  private dress(id: string): void {
+    const player = this.state.players.get(id);
+    if (!player) { return; }
+    const code = (arm: number) => skinCode(skinFor(arm, this.ownedSkins.get(id) ?? {}, this.wantedSkins.get(id) ?? {}));
+    player.assign({ primarySkin: code(player.primary), secondarySkin: code(player.secondary), meleeSkin: code(player.melee) });
   }
 
   private step(ctx: StepContext) {
@@ -330,6 +364,8 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
       // The computer brings something different every round.
       if (this.brain) { this.loadouts.set(BOT_ID, randomLoadout()); }
       for (const [id, player] of this.state.players) { this.respawn(id, player); }
+      // An NFT may have been sold since the last match.
+      if (next.phase === "countdown" && next.round === 1) { for (const [id, wallet] of this.wallets) { void this.checkSkins(id, wallet); } }
     }
     for (const player of this.state.players.values()) {
       player.frozen = next.phase === "countdown";
@@ -351,12 +387,14 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
     this.loadouts.set(id, loadout);
     if (this.match.phase === "waiting" || this.match.phase === "countdown") {
       this.state.players.get(id)?.assign(armedWith(loadout));
+      this.dress(id);
     }
   }
 
   private respawn(id: string, player: Player) {
     const { x, y, z, yaw } = SPAWNS[this.sideOf(player)];
     player.assign({ ...freshLoadout(this.loadouts.get(id)), x, y, z, yaw, pitch: 0, hp: MAX_HP });
+    this.dress(id);
   }
 
   /** Sides swap every round, in case one of them turns out to be better. */

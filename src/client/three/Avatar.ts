@@ -2,10 +2,12 @@ import * as THREE from "three";
 import { CROUCH_HEIGHT, STAND_HEIGHT } from "../../shared/constants.ts";
 import { ARMORS } from "../../shared/armor.ts";
 import { Arm, WEAPONS } from "../../shared/weapons.ts";
+import type { SkinKey } from "../../shared/skins.ts";
 import type { PlayerPose } from "../view.ts";
 import { ANKLE, armorPlates, fighterParts, FOREARM, HIP_HEIGHT, NECK, SHIN, SHOULDER, THIGH, UPPER_ARM } from "./fighterParts.ts";
 import { createFlash } from "./flash.ts";
 import { createWeapon, MUZZLE } from "./weapons.ts";
+import { applySkin } from "./workbench.ts";
 
 const LOW_HIP = HIP_HEIGHT - (STAND_HEIGHT - CROUCH_HEIGHT);
 /** Small weapons are drawn a little larger than life, so that they can be told apart from afar. */
@@ -78,6 +80,7 @@ export class Avatar {
   private readonly legs: [Limb, Limb];
   private readonly hands: [Limb, Limb];
   private readonly weapons = WEAPONS.map((_, arm) => createWeapon(arm, DISTANT_INK).root);
+  private readonly skins: (SkinKey | null)[] = WEAPONS.map(() => null);
   private readonly armor = ARMORS.map((_, armor) => armorPlates(armor));
   private readonly flash = createFlash(0.17, 77);
   private readonly feet = [v(-0.13, 0, 0), v(0.13, 0, 0)] as const;
@@ -169,6 +172,7 @@ export class Avatar {
   private poseArms(dt: number, p: PlayerPose): void {
     this.strike *= Math.exp(-9 * dt);
     this.arms.rotation.set(p.pitch * 0.9 - this.torso.rotation.x, this.strike * 0.9, 0);
+    if (this.skins[p.arm] !== p.skin) { this.skins[p.arm] = p.skin; applySkin(this.weapons[p.arm]!, p.arm, p.skin); }
     const hold = HOLDS[p.arm]!;
     const punch = -this.strike * 0.16;
     this.weapons.forEach((w, i) => {

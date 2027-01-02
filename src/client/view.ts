@@ -1,3 +1,4 @@
+import type { SkinKey } from "../shared/skins.ts";
 import type { Vec3 } from "../shared/vec.ts";
 
 /**
@@ -27,6 +28,7 @@ export interface PlayerPose extends Vec3 {
   dashing: boolean;
   /** Index into WEAPONS. */
   arm: number;
+  skin: SkinKey | null;
   /** Index into ARMORS. */
   armor: number;
   alive: boolean;
@@ -34,6 +36,7 @@ export interface PlayerPose extends Vec3 {
 
 export interface HeldWeapon {
   arm: number;
+  skin: SkinKey | null;
   speed: number;
   grounded: boolean;
   /** Reload progress from 0 to 1, or 0 when not reloading. */
@@ -76,7 +79,7 @@ export interface GameView {
   damage(at: Vec3, amount: number, kind: "body" | "head" | "kill"): void;
   explosion(at: Vec3, radius: number): void;
   /** Side view of a weapon for the menu, as an image address. */
-  picture(arm: number): string;
+  picture(arm: number, skin: SkinKey | null): string;
   /** The same for a suit of armour, worn by a fighter. */
   armorPicture(armor: number): string;
 }
