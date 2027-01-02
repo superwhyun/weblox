@@ -31,8 +31,6 @@ export interface PlayerPose extends Vec3 {
   skin: SkinKey | null;
   /** Index into ARMORS. */
   armor: number;
-  /** Holds a raised shield. */
-  shielded: boolean;
   alive: boolean;
 }
 
@@ -44,8 +42,6 @@ export interface HeldWeapon {
   /** Reload progress from 0 to 1, or 0 when not reloading. */
   reloading: number;
   empty: boolean;
-  /** For a shield: up and covering the player. */
-  raised: boolean;
   /** Share of the fuse that a live grenade in the hand has burnt, or 0. */
   cooking: number;
   /** Progress of a first-aid kit from 0 to 1, or 0 when none is in use. */
@@ -80,11 +76,7 @@ export interface GameView {
   tracer(from: Vec3, to: Vec3): void;
   impact(at: Vec3, kind: Impact): void;
   /** HP taken from an opponent, shown where the hit landed. */
-  damage(at: Vec3, amount: number, kind: "body" | "head" | "kill" | "shield"): void;
-  /** A hit on a shield, with more debris when it breaks. */
-  shieldHit(at: Vec3, broke: boolean): void;
-  /** Shakes the shield in the hands of the local player. */
-  jolt(): void;
+  damage(at: Vec3, amount: number, kind: "body" | "head" | "kill"): void;
   explosion(at: Vec3, radius: number): void;
   /** Side view of a weapon for the menu, as an image address. */
   picture(arm: number, skin: SkinKey | null): string;

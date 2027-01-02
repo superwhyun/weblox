@@ -38,15 +38,6 @@ export class Sound {
     const cue = ATTACK_CUES[arm];
     if (cue) { this.mixer?.play(cue, at); }
   }
-  /** A hit on a shield, or the end of it. */
-  clang(broke: boolean, volume = 1): void {
-    this.tone("square", 1450, 1180, 0.09, 0.16 * volume);
-    this.tone("triangle", 620, 480, 0.16, 0.5 * volume);
-    this.noise(0.06, 5200, 0.4 * volume);
-    if (!broke) { return; }
-    this.noise(0.45, 3600, 0.9 * volume);
-    for (const [i, pitch] of [2100, 1650, 2500].entries()) { this.tone("triangle", pitch, pitch * 0.6, 0.18, 0.35 * volume, 0.04 + i * 0.06); }
-  }
   throwing(): void { this.mixer?.play("throwing"); }
   explosion(at: Vec3): void { this.mixer?.play("explosion", at); }
   hit(head: boolean): void { this.mixer?.play(head ? "hitHead" : "hitBody"); }

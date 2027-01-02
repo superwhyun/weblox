@@ -15,7 +15,6 @@ import type { ServerMessages } from "../shared/messages.ts";
 import { armedWith, freshLoadout, stepPlayer, type Action, type Command } from "../shared/player.ts";
 import { DuelState, Grenade, Player, PlayerInput, Smoke } from "../shared/schema.ts";
 import { cleanWantedSkin, skinCode, skinFor, type OwnedSkins, type WantedSkin } from "../shared/skins.ts";
-import { blastCover, isShieldUp, splitHit } from "../shared/shield.ts";
 import type { Vec3 } from "../shared/vec.ts";
 import { Arm, cleanLoadout, HEAL_AMOUNT, SLOT_COUNT, WEAPONS, type Loadout } from "../shared/weapons.ts";
 import { RankedSeats } from "./accounts/RankedSeats.ts";
@@ -33,21 +32,16 @@ const TAU = Math.PI * 2;
 /** Input runs at 60 messages a second. The rest is headroom for bursts after a stall. */
 const MAX_MESSAGES_PER_SECOND = 200;
 
-interface PendingHit { attackerId: string; victimId: string; damage: number; head: boolean; at: Vec3; from: Vec3; /** Share that the shield of the victim takes. */ cover: number; }
+interface PendingHit { attackerId: string; victimId: string; damage: number; head: boolean; at: Vec3; from: Vec3; }
 interface LiveGrenade { ownerId: string; arm: number; body: GrenadeBody; }
 
 /** Built once, because the map never changes. */
 const NAV = new NavGrid(ARENA, ARENA_HALF_X, ARENA_HALF_Z);
 
-/** Pellets that hit together count as one hit. They come from one place, so a shield stops all or none. */
+/** Pellets that hit together count as one hit. */
 const combined = (hits: readonly ShotResult[]) => ({
   damage: hits.reduce((sum, h) => sum + h.damage, 0), head: hits.some((h) => h.head), at: hits[0]!.to, from: hits[0]!.from,
-  cover: hits[0]!.blocked ? 1 : 0,
 });
-
-/** Plain values, because spreading a synchronised player copies nothing. */
-const poseOf = (p: Player) =>
-  ({ x: p.x, y: p.y, z: p.z, vx: p.vx, vz: p.vz, height: p.height, yaw: p.yaw, alive: p.alive, shielded: isShieldUp(p) });
 
 const finite = (v: number): number => (Number.isFinite(v) ? v : 0);
 
@@ -216,7 +210,7 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
     const [, foe] = this.opponentOf(BOT_ID);
     // It fights only during a round. In between it just stands there.
     const idle: Command = { buttons: 0, yaw: bot.yaw, pitch: 0, slot: bot.slot };
-    this.act(BOT_ID, bot, this.match.phase === "live" ? this.brain.think(bot, foe && poseOf(foe), [...this.state.smokes.values()], bot.hp) : idle, dt);
+    this.act(BOT_ID, bot, this.match.phase === "live" ? this.brain.think(bot, foe, [...this.state.smokes.values()], bot.hp) : idle, dt);
   }
 
   private act(id: string, player: Player, cmd: Command, dt: number) {
@@ -261,11 +255,11 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
 
   /** The target as the shooter saw it on screen, which makes up for network delay. */
   private poseSeenBy(shooterId: string, target: Player): TargetPose {
-    if (shooterId === BOT_ID) { return poseOf(target); }
+    if (shooterId === BOT_ID) { return target; }
     const seen = this.rewind.lastSeenBy(shooterId);
     return {
       x: seen.value(target, "x"), y: seen.value(target, "y"), z: seen.value(target, "z"),
-      height: seen.value(target, "height"), yaw: seen.value(target, "yaw"), shielded: isShieldUp(target),
+      height: seen.value(target, "height"), yaw: seen.value(target, "yaw"),
     };
   }
 
@@ -310,7 +304,7 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
       const damage = Math.round(full * scale);
       if (damage > 0) {
         const chest = { x: player.x, y: player.y + player.height * 0.6, z: player.z };
-        this.pendingHits.push({ attackerId: ownerId, victimId: id, damage, head: false, at: chest, from: at, cover: blastCover(poseOf(player), at) });
+        this.pendingHits.push({ attackerId: ownerId, victimId: id, damage, head: false, at: chest, from: at });
       }
     }
   }
@@ -323,15 +317,10 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
     for (const hit of hits) {
       const victim = this.state.players.get(hit.victimId);
       if (!victim?.alive) { continue; }
-      const { blocked, through } = hit.cover > 0 ? splitHit(hit.damage, hit.cover, victim.secondaryAmmo) : { blocked: 0, through: hit.damage };
-      if (blocked > 0) { victim.secondaryAmmo -= blocked; }
-      const broke = blocked > 0 && victim.secondaryAmmo === 0;
-      const lost = Math.min(victim.hp, absorbed(through, victim.armor));
-      if (lost > 0) {
-        victim.hp -= lost;
-        victim.hurt = true;
-        victim.healing = 0;
-      }
+      const lost = Math.min(victim.hp, absorbed(hit.damage, victim.armor));
+      victim.hp -= lost;
+      victim.hurt = true;
+      victim.healing = 0;
       victim.alive = victim.hp > 0;
       if (!victim.alive && victim.cookTicks > 0) {
         this.release(hit.victimId, victim, Arm.GRENADE, dropGrenade(victim));
@@ -339,11 +328,11 @@ export class DuelRoom extends Room<{ state: DuelState; input: PlayerInput }> {
       }
       if (hit.attackerId !== hit.victimId) {
         this.clients.get(hit.attackerId)?.send("hit", {
-          damage: lost, blocked, broke, head: hit.head, killed: !victim.alive, at: hit.at,
+          damage: lost, head: hit.head, killed: !victim.alive, at: hit.at,
         } satisfies ServerMessages["hit"]);
       }
       this.clients.get(hit.victimId)?.send("hurt", {
-        damage: lost, blocked, broke, from: hit.from,
+        damage: lost, from: hit.from,
       } satisfies ServerMessages["hurt"]);
     }
   }

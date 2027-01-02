@@ -1,8 +1,5 @@
 import * as THREE from "three";
-import { extrude } from "./geometry.ts";
-import type { InkOptions } from "./InkBatch.ts";
-import type { RampName } from "./palette.ts";
-import { box, Workbench, type Point } from "./workbench.ts";
+import { box, Workbench } from "./workbench.ts";
 
 /** The weapons beyond the standard kit. Each has its own colours and outline, so it can be told apart at a glance. */
 
@@ -158,22 +155,4 @@ export function smokeModel(ink: number): THREE.Group {
   w.add(can(1.6, 2.2, 7), "gunDark");
   w.slab("steel", [[-0.8, 8.8], [1.6, 8.8], [4.8, 6], [5.4, 0], [4.5, 0], [3.9, 5.4], [1.2, 7.8], [-0.8, 7.8]], 1.5, 0.2);
   return w.add(new THREE.TorusGeometry(1.5, 0.28, 6, 14).translate(-2.6, 7.6, 0), "gunAccent", { outline: 1.3, crease: 0 }).finish();
-}
-
-/** A tall plate with a slit to look through, held by a bar at the origin. Seen from the front, so its outlines run across (x) and up (y). */
-export function shield(ink: number): THREE.Group {
-  const w = new Workbench(ink);
-  const plate = (ramp: RampName, outline: readonly Point[], f: number, depth: number, bevel: number, o?: InkOptions, holes: readonly (readonly Point[])[] = []) =>
-    w.add(extrude(outline, depth, bevel, holes).translate(0, 0, -f), ramp, o);
-  const slit: Point[] = [[-17, 27], [17, 27], [17, 38], [-17, 38]];
-  plate("gunDark", [[-24, -62], [24, -62], [30, -54], [30, 46], [22, 54], [-22, 54], [-30, 46], [-30, -54]], 9, 3, 0.9, {}, [slit]);
-  plate("blue", [[-21, -57], [21, -57], [26, -51], [26, 20], [-26, 20], [-26, -51]], 10.6, 2.4, 0.6);
-  plate("white", [[-26, -16], [26, 2], [26, 10], [-26, -8]], 11.8, 0.8, 0.15, { outline: 1.4 });
-  plate("gunYellow", [[-22, 43], [22, 43], [20, 49], [-20, 49]], 10.8, 1.6, 0.4, { outline: 1.6 });
-  for (const [x, y] of [[-27.5, 42], [27.5, 42], [-27.5, -50], [27.5, -50]] as const) {
-    w.add(new THREE.CylinderGeometry(1.3, 1.3, 1.4, 8).toNonIndexed().rotateX(Math.PI / 2).translate(x, y, -11), "steel", { outline: 1.1, crease: 0 });
-  }
-  // The bar behind it, and the two arms that hold the bar.
-  w.add(new THREE.CylinderGeometry(1.5, 1.5, 20, 10).toNonIndexed().translate(0, -4, 0), "gunBlack");
-  return w.slab("gunDark", box(-1, 8.5, 4, 6.4), 2.6, 0.4).slab("gunDark", box(-1, 8.5, -14.4, -12), 2.6, 0.4).finish();
 }

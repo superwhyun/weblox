@@ -101,10 +101,8 @@ function stepMovement(s: SimState, cmd: Command, dt: number, boxes: readonly Box
   const buttons = s.frozen ? 0 : cmd.buttons;
   updateDash(s, buttons, cmd);
   const slideHeld = has(buttons, Button.SLIDE);
-  const carrySpeed = carrySpeedOf(s);
 
-  // A shield is too bulky to slide with, but its bearer can still crouch.
-  if (s.dashTicks === 0) { updateSlide(s, slideHeld && carrySpeed === 1); }
+  if (s.dashTicks === 0) { updateSlide(s, slideHeld); }
   const crouching = s.slideTicks > 0 || (slideHeld && s.grounded);
   updateHeight(s, crouching, boxes);
   if (s.dashTicks > 0) {
@@ -114,7 +112,7 @@ function stepMovement(s: SimState, cmd: Command, dt: number, boxes: readonly Box
     s.vx *= drag;
     s.vz *= drag;
   } else {
-    accelerate(s, buttons, cmd.yaw, (s.height < STAND_HEIGHT ? CROUCH_SPEED : WALK_SPEED) * armorOf(s.armor).speed * carrySpeed, dt);
+    accelerate(s, buttons, cmd.yaw, (s.height < STAND_HEIGHT ? CROUCH_SPEED : WALK_SPEED) * armorOf(s.armor).speed, dt);
   }
 
   const wasGrounded = s.grounded;
@@ -265,8 +263,6 @@ export const loadoutOf = (s: SimState): Loadout => [s.primary, s.secondary, s.me
 export const handOf = (s: SimState): number => s.quick || s.slot;
 /** Index of the weapon in hand. */
 export const armOf = (s: SimState): number => loadoutOf(s)[handOf(s)] ?? s.primary;
-/** A broken shield no longer weighs anything. */
-const carrySpeedOf = (s: SimState): number => (ammoOf(s, handOf(s)) > 0 ? WEAPONS[armOf(s)]!.carrySpeed ?? 1 : 1);
 /** True once the sight of the weapon in hand is at the eye. */
 export const isScoped = (s: SimState): boolean => s.scopeTicks >= SCOPE_TICKS;
 
@@ -305,7 +301,7 @@ function stepWeapons(s: SimState, cmd: Command): Action | null {
   const pressed = s.quick > 0 ? !s.quickDone : stab || (trigger && (weapon.automatic || !s.triggerLatch));
   if (!trigger) { s.triggerLatch = false; }
   if (weapon.kind === "heal") { return stepHealing(s, arm, pressed); }
-  if (s.frozen || s.reloadTicks > 0 || weapon.kind === "shield") { return null; }
+  if (s.frozen || s.reloadTicks > 0) { return null; }
 
   const ammo = ammoOf(s, handOf(s));
   if (weapon.reloadTicks > 0 && ammo < weapon.magazine && (has(cmd.buttons, Button.RELOAD) || ammo === 0)) {
@@ -350,11 +346,7 @@ function putAway(s: SimState, quick: number): void {
 function stepQuick(s: SimState, buttons: number): void {
   if (!has(buttons, Button.QUICK_UTILITY)) { s.quickLatch = false; }
   if (s.frozen) { return; }
-  if (s.quick > 0 && s.quickDone && s.cooldown === 0 && s.healing === 0) {
-    s.quick = 0;
-    // A shield has to be raised again. Guns are ready at once.
-    if (armOf(s) === Arm.SHIELD) { s.cooldown = WEAPONS[Arm.SHIELD]!.cooldownTicks; }
-  }
+  if (s.quick > 0 && s.quickDone && s.cooldown === 0 && s.healing === 0) { s.quick = 0; }
   // Shooting calls off a quick first-aid kit.
   if (s.quick > 0 && s.healing > 0 && has(buttons, Button.FIRE) && !s.triggerLatch) { putAway(s, 0); }
 

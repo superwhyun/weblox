@@ -13,7 +13,7 @@ const LOW_HIP = HIP_HEIGHT - (STAND_HEIGHT - CROUCH_HEIGHT);
 /** Small weapons are drawn a little larger than life, so that they can be told apart from afar. */
 const WEAPON_SCALE: Record<number, number> = {
   [Arm.RIFLE]: 0.85, [Arm.PISTOL]: 1.05, [Arm.KNIFE]: 1.15, [Arm.GRENADE]: 1.3, [Arm.SHOTGUN]: 0.9, [Arm.SNIPER]: 0.85,
-  [Arm.LAUNCHER]: 0.95, [Arm.SMG]: 1, [Arm.HAMMER]: 1.15, [Arm.SMOKE]: 1.3, [Arm.KATANA]: 1.05, [Arm.MEDKIT]: 1.2, [Arm.SHIELD]: 1,
+  [Arm.LAUNCHER]: 0.95, [Arm.SMG]: 1, [Arm.HAMMER]: 1.15, [Arm.SMOKE]: 1.3, [Arm.KATANA]: 1.05, [Arm.MEDKIT]: 1.2,
 };
 const DISTANT_INK = 0.5;
 const STRIDE = 0.4;
@@ -37,12 +37,8 @@ const HOLDS: Record<number, Hold> = {
   [Arm.HAMMER]: { weapon: v(0.26, -0.12, -0.36), turn: new THREE.Euler(1, 0.15, 0), right: v(0.26, -0.14, -0.33), left: v(-0.24, -0.24, -0.24) },
   [Arm.KATANA]: { weapon: v(0.26, -0.12, -0.36), turn: new THREE.Euler(0.8, 0.2, 0), right: v(0.26, -0.14, -0.33), left: v(-0.24, -0.24, -0.24) },
   [Arm.MEDKIT]: { weapon: v(0.05, -0.16, -0.36), turn: new THREE.Euler(0.3, 0, 0), right: v(0.15, -0.16, -0.34), left: v(-0.08, -0.17, -0.34) },
-  [Arm.SHIELD]: { weapon: v(0.02, -0.2, -0.34), turn: new THREE.Euler(), right: v(0.04, -0.22, -0.32), left: v(-0.1, -0.26, -0.34) },
   [Arm.SMOKE]: { weapon: v(0.28, 0.02, -0.34), turn: new THREE.Euler(), right: v(0.29, -0.03, -0.31), left: v(-0.24, -0.2, -0.3) },
 };
-
-/** A shield that does not cover its bearer hangs at the side, so that the opponent can tell. */
-const LOWERED: Hold = { weapon: v(0.34, -0.42, -0.2), turn: new THREE.Euler(0.5, -0.9, 0), right: v(0.34, -0.42, -0.18), left: v(-0.24, -0.3, -0.24) };
 
 interface Limb { upper: THREE.Group; lower: THREE.Group; end: THREE.Group | null; }
 
@@ -177,12 +173,7 @@ export class Avatar {
     this.strike *= Math.exp(-9 * dt);
     this.arms.rotation.set(p.pitch * 0.9 - this.torso.rotation.x, this.strike * 0.9, 0);
     if (this.skins[p.arm] !== p.skin) { this.skins[p.arm] = p.skin; applySkin(this.weapons[p.arm]!, p.arm, p.skin); }
-    const hold = p.arm === Arm.SHIELD && !p.shielded ? LOWERED : HOLDS[p.arm]!;
-    if (p.arm === Arm.SHIELD) {
-      const plate = this.weapons[p.arm]!;
-      plate.position.copy(hold.weapon);
-      plate.rotation.copy(hold.turn);
-    }
+    const hold = HOLDS[p.arm]!;
     const punch = -this.strike * 0.16;
     this.weapons.forEach((w, i) => {
       w.visible = i === p.arm;

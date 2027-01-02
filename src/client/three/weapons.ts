@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { SkinKey } from "../../shared/skins.ts";
 import { Arm } from "../../shared/weapons.ts";
-import { hammer, katana, launcherBody, launcherLoad, medkit, rocketModel, shield, shotgunBody, shotgunPump, smgBody, smgMagazine, smokeModel, sniperBody, sniperMagazine } from "./arsenal.ts";
+import { hammer, katana, launcherBody, launcherLoad, medkit, rocketModel, shotgunBody, shotgunPump, smgBody, smgMagazine, smokeModel, sniperBody, sniperMagazine } from "./arsenal.ts";
 import { applySkin, box, Workbench } from "./workbench.ts";
 
 function rifleBody(ink: number): THREE.Group {
@@ -112,7 +112,6 @@ const BUILDERS: Record<number, (ink: number) => Parts> = {
   [Arm.HAMMER]: (ink) => ({ body: hammer(ink) }),
   [Arm.SMOKE]: (ink) => ({ body: smokeModel(ink) }),
   [Arm.MEDKIT]: (ink) => ({ body: medkit(ink) }),
-  [Arm.SHIELD]: (ink) => ({ body: shield(ink) }),
   [Arm.KATANA]: (ink) => ({ body: katana(ink) }),
 };
 
