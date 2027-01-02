@@ -28,6 +28,18 @@ export type WantedSkins = Readonly<Partial<Record<number, SkinKey | null>>>;
 export const SKINS_PATH = "/api/skins";
 export interface SkinsResponse { owned: OwnedSkins; }
 
+export const SHOP_PATH = "/api/skins/shop";
+export interface SkinOffer {
+  skin: SkinKey;
+  /** Index into WEAPONS, or null when it fits every weapon. */
+  arm: number | null;
+  /** In CGC, as exact text such as "5.000000". */
+  price: string;
+  soldOut: boolean;
+}
+/** `url` is the page where the NFTs are bought. The game never handles the payment. */
+export interface ShopResponse { url: string; offers: SkinOffer[]; }
+
 export const isSkin = (value: unknown): value is SkinKey => SKINS.some((s) => s.key === value);
 
 /** Keeps the picks that make sense, out of anything. */

@@ -108,6 +108,8 @@ CGC는 테스트넷 코인으로 환금성이 없으며, 언제든 공지 없이
 
 서버는 입장할 때와 경기를 시작할 때 보유 여부를 다시 확인한다. 팔거나 옮긴 NFT의 스킨은 그때 풀린다. 조회에 실패하면 쓰던 스킨을 유지한다. 결과는 15초 동안 기억한다.
 
+게임의 "장비 고르기" 위에 판매 중인 스킨과 가격이 나온다. "구매"를 누르면 메타노믹스 포털의 NFT 상점이 열리고, 결제는 거기서 한다. 게임 계정에 연결한 월렛으로 사야 적용된다. 판매 목록은 1분 동안 기억한다.
+
 스킨을 추가하려면 `src/shared/skins.ts`의 `SKINS` 끝에 이름을 넣고 `src/client/three/skins.ts`의 `LOOKS`에 재질을 만든다. 이미 있는 이름은 발행된 NFT에 적혀 있으므로 바꾸거나 순서를 옮기지 않는다.
 
 ## 서버 설정
@@ -162,7 +164,7 @@ Node에 내장된 SQLite를 쓰므로 따로 설치할 것이 없고 Node 22.13 
 - `src/server/bot`: AI 상대. 사람과 같은 입력만 만들어 내므로 이동, 탄약, 재장전 규칙이 똑같이 적용된다.
 - `src/server/accounts`: 계정, 점수, 순위. 다른 로그인 방식은 `identities` 표에 종류를 추가해 같은 계정에 연결한다. 접속자 구분은 `http.ts`의 `visitorOf`가 하며, Cloudflare 터널 뒤에서는 `CF-Connecting-IP`를 쓴다.
 - `src/server/rewards`: 보상 장부와 지급. 장부에 먼저 적고 나서 Metanomic에 요청한다.
-- `src/server/skins`: 월렛의 스킨 NFT 조회.
+- `src/server/skins`: 월렛의 스킨 NFT와 판매 목록 조회.
 - `src/client`: 조작, 소리, 화면 정보. 자기 이동만 미리 계산하고 판정은 서버에 맡긴다.
 - `src/client/login`: 로그인, 월렛 찾기와 서명, 보상 내역.
 - `src/client/audio`: 녹음 재생. `cues.ts`는 소리 목록과 음량, `Mixer.ts`는 거리, 방향, 울림, 겹침 처리.

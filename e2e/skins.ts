@@ -22,7 +22,8 @@ const nft = (weapon: string, skin: string) => ({ gameId: GAME, itemType: "weapon
 let nfts: object[] | null = [nft("all", "gold"), nft("rifle", "lava"), nft("katana", "ice")];
 const fake = createHttp((req, res) => {
   if (!req.url!.includes("/nfts") || !nfts) { res.statusCode = 500; res.end("{}"); return; }
-  res.end(JSON.stringify({ nfts }));
+  const sale = (skin: string, salePriceCgc: string) => ({ ...nft("all", skin), salePriceCgc, remainingSupply: null });
+  res.end(JSON.stringify({ nfts: req.url!.startsWith("/v1/nfts") ? [sale("gold", "20.000000"), sale("lava", "10.000000"), sale("ice", "5.000000")] : nfts }));
 });
 await new Promise<void>((done) => fake.listen(0, done));
 Object.assign(process.env, {
@@ -50,6 +51,9 @@ try {
   const [a, b] = [await open(), await open()];
   await a.goto(BASE);
   await a.waitForSelector("#account-id");
+  await a.waitForSelector(".shelf a");
+  check("the shop shows prices, cheapest first", (await a.locator(".shelf li span").allInnerTexts()).join() === "5 CGC,10 CGC,20 CGC");
+  check("buying opens the shop page", (await a.getAttribute(".shelf a", "href"))!.endsWith("/#nfts"));
   check("a guest sees no skins", !(await skinRow(a, 0).isVisible()));
   await a.fill("#account-id", "skinner");
   await a.fill("#account-password", crypto.randomUUID());
@@ -68,6 +72,8 @@ try {
   await a.click('.loadout label:has-text("돌진검")');
   await skinRow(a, 2).locator("text=얼음").click();
   await a.screenshot({ path: `${SHOTS}skins-1-menu.png` });
+  check("an owned skin is not sold again, and the wallet to buy with is named",
+    (await a.locator(".shelf em").allInnerTexts()).join() === "보유 중" && (await a.innerText(".shelf p")).includes(wallet.address.slice(0, 6).toLowerCase()), await a.innerText(".shelf p"));
   await a.locator(".loadout").screenshot({ path: `${SHOTS}skins-2-loadout.png` });
 
   await a.click("#join");
@@ -92,6 +98,7 @@ try {
     }
     await a.waitForTimeout(1500);
   };
+  check("the shop is closed during a match", await a.isHidden(".shelf"));
   await looks(0);
   check("the rifle is lava for everyone", room.state.players.get(idA).primarySkin === 1 && room.state.players.get(idB).primarySkin === 0);
   await a.screenshot({ path: `${SHOTS}skins-3-mine.png` });

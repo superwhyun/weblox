@@ -28,7 +28,7 @@ export class LoadoutPanel {
   private readonly skinRows: { slot: number; row: HTMLElement }[] = [];
   private readonly note = document.createElement("p");
 
-  constructor(menu: HTMLElement, private readonly pictureOf: PictureOf) {
+  constructor(menu: HTMLElement, private readonly pictureOf: PictureOf, shelf: HTMLElement) {
     const panel = document.createElement("section");
     panel.className = "loadout";
     panel.setAttribute("aria-labelledby", "loadout-title");
@@ -36,7 +36,7 @@ export class LoadoutPanel {
     title.id = "loadout-title";
     title.textContent = "장비 고르기";
     this.note.textContent = NOTE;
-    panel.append(title, ...SLOT_NAMES.map((name, slot) => this.group(name, slot)), this.note);
+    panel.append(title, shelf, ...SLOT_NAMES.map((name, slot) => this.group(name, slot)), this.note);
     menu.append(panel);
   }
 

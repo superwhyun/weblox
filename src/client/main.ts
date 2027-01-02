@@ -5,17 +5,18 @@ import { CloseCode } from "@colyseus/sdk";
 import { BOT_ID, BOT_LABELS, BOT_LEVELS } from "../shared/bots.ts";
 import { isContested, newMatch, type Phase } from "../shared/match.ts";
 import { ARMOR_SLOT } from "../shared/weapons.ts";
-import { fetchSkins, hasKey, identity, type Identity } from "./account.ts";
+import { fetchShop, fetchSkins, hasKey, identity, type Identity } from "./account.ts";
 import { Controls } from "./controls.ts";
 import { Game } from "./game.ts";
 import { byId, Hud } from "./hud.ts";
 import { LoadoutPanel } from "./loadout.ts";
 import { RankingPanel } from "./ranking.ts";
 import { enter, enterBotGame, forgetSeat, inviteLink, invitedRoom, resumeSeat, type DuelConnection } from "./session.ts";
+import { SkinShelf } from "./shop.ts";
 import { Sound } from "./sound.ts";
 import { ThreeView } from "./three/ThreeView.ts";
 import type { GameView } from "./view.ts";
-import { AccountPanel } from "./login/AccountPanel.ts";
+import { AccountPanel, short } from "./login/AccountPanel.ts";
 
 const NAME_KEY = "weblox.name";
 const NO_SERVER = "서버에 연결할 수 없다.";
@@ -28,13 +29,14 @@ const view: GameView = new ThreeView(canvas);
 const controls = new Controls(canvas);
 const sound = new Sound();
 const hud = new Hud();
-const loadout = new LoadoutPanel(byId("menu"), (slot, choice, skin) => (slot === ARMOR_SLOT ? view.armorPicture(choice) : view.picture(choice, skin)));
+const shelf = new SkinShelf((arm, skin) => view.picture(arm, skin), short);
+const loadout = new LoadoutPanel(byId("menu"), (slot, choice, skin) => (slot === ARMOR_SLOT ? view.armorPicture(choice) : view.picture(choice, skin)), shelf.root);
 const ranking = new RankingPanel(byId("menu"), byId("hud"), () => void accountPanel.refresh());
 /** Members already have a name, so only guests are asked for one. */
 const askForName = (on: boolean): void => { byId("guest-name").hidden = !on; };
 askForName(!hasKey());
 const accountPanel = new AccountPanel(byId("status"), () => byId<HTMLInputElement>("name").value, {
-  onLoad: (isMember) => { askForName(!isMember); void loadSkins(); },
+  onLoad: (me) => { askForName(me.loginId === null); shelf.setWallet(me.address); void loadSkins(); },
   onChange: () => void ranking.refresh(),
 });
 let game: Game | null = null;
@@ -44,8 +46,13 @@ let skinRequests = 0;
 async function loadSkins(): Promise<void> {
   const mine = ++skinRequests;
   const owned = await fetchSkins().catch((error) => { console.error(error); return null; });
-  if (mine === skinRequests) { loadout.setSkins(owned); }
+  if (mine === skinRequests) { loadout.setSkins(owned); shelf.setOwned(owned ?? {}); }
 }
+async function loadShop(): Promise<void> {
+  shelf.stock(await fetchShop().catch((error) => { console.error(error); return null; }));
+}
+// Someone who comes back from the shop should find the new skin without reloading the page.
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !game) { void loadSkins(); void loadShop(); } });
 
 const setStatus = (text: string): void => { byId("status").textContent = text; };
 
@@ -116,6 +123,7 @@ function showHome(message: string): void {
   byId("pause").hidden = true;
   byId("join-form").hidden = false;
   accountPanel.show(true);
+  shelf.show(true);
   void accountPanel.refresh();
   history.replaceState(null, "", location.pathname);
   showJoinChoices();
@@ -143,6 +151,7 @@ async function start(room: DuelConnection): Promise<void> {
 
   byId("join-form").hidden = true;
   accountPanel.show(false);
+  shelf.show(false);
   byId("pause").hidden = false;
   byId<HTMLInputElement>("link").value = inviteLink(room.roomId);
   ranking.follow(room);
@@ -230,6 +239,7 @@ function setUpMenu(): void {
 }
 
 setUpMenu();
+void loadShop();
 void ranking.refresh();
 void accountPanel.refresh();
 resumeSeat().then((room) => room && start(room)).catch((error) => {

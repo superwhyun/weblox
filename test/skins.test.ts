@@ -6,6 +6,7 @@ import { accounts } from "../src/server/accounts/store.ts";
 import appConfig from "../src/server/app.config.ts";
 import type { DuelRoom } from "../src/server/DuelRoom.ts";
 import { walletSkins } from "../src/server/skins/store.ts";
+import { SkinShop } from "../src/server/skins/SkinShop.ts";
 import { WalletSkins } from "../src/server/skins/WalletSkins.ts";
 import { ROOM_NAME } from "../src/shared/constants.ts";
 import { startMatch } from "../src/shared/match.ts";
@@ -75,6 +76,23 @@ describe("reading a wallet", () => {
     answer = { status: 200, body: { nfts: [] } };
     expect(await skins.of(WALLET, 10_000)).toEqual({ [Arm.KNIFE]: ["gold"] });
     expect(await skins.of(WALLET, 20_000)).toEqual({});
+  });
+
+  test("the shop lists what is for sale, cheapest first", async () => {
+    const sale = (weapon: string, skin: string, salePriceCgc: unknown, over: object = {}) => nft(weapon, skin, { salePriceCgc, remainingSupply: null, ...over });
+    answer = { status: 200, body: { nfts: [
+      sale("all", "gold", "20.000000"), sale("knife", "ice", "5.000000", { remainingSupply: 0 }), sale("all", "lava", null), sale("all", "pink", "1"), sale("all", "lava", "1", { gameId: "game-them" }),
+    ] } };
+    const shop = new SkinShop(url, "game-us");
+    const wanted = { url: `${new URL(url).origin}/#nfts`, offers: [
+      { skin: "ice", arm: Arm.KNIFE, price: "5.000000", soldOut: true }, { skin: "gold", arm: null, price: "20.000000", soldOut: false },
+    ] };
+    expect(await shop.offers(0)).toEqual(wanted);
+    answer = { status: 500, body: {} };
+    expect(await shop.offers(59_000)).toEqual(wanted);
+    await expect(shop.offers(61_000)).rejects.toThrow("500");
+    expect(asked[0]).toBe("/v1/nfts?gameId=game-us&saleOnly=true&itemType=weapon");
+    expect((await new SkinShop(url, null).offers()).offers).toEqual([]);
   });
 
   test("without a game ID nobody has skins", async () => {
