@@ -23,7 +23,7 @@ export class SkinShop {
   }
 
   private async ask(gameId: string): Promise<SkinOffer[]> {
-    const nfts = await askNfts(`${this.apiUrl}/nfts?${new URLSearchParams({ gameId, saleOnly: "true", itemType: "weapon" })}`);
+    const nfts = await askNfts(`${this.apiUrl}/nfts?${new URLSearchParams({ gameId, saleOnly: "true" })}`);
     return nfts.flatMap((nft) => {
       const read = readSkinNft(nft, gameId);
       const price = String(nft?.salePriceCgc ?? "");

@@ -18,7 +18,7 @@ const check = (name: string, ok: boolean, detail: unknown = ""): void => {
   if (!ok) { failed++; }
 };
 
-const nft = (weapon: string, skin: string) => ({ gameId: GAME, itemType: "weapon", balance: "1", attributes: { weapon, skin } });
+const nft = (weapon: string, skin: string) => ({ gameId: GAME, itemType: "cosmetic", balance: "1", attributes: { weapon, skin } });
 let nfts: object[] | null = [nft("all", "gold"), nft("rifle", "lava"), nft("katana", "ice")];
 const fake = createHttp((req, res) => {
   if (!req.url!.includes("/nfts") || !nfts) { res.statusCode = 500; res.end("{}"); return; }

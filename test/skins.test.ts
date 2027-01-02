@@ -50,11 +50,11 @@ describe("reading a wallet", () => {
   });
   afterEach(() => { server.close(); });
   const nft = (weapon: unknown, skin: unknown, over: object = {}) =>
-    ({ gameId: "game-us", itemType: "weapon", balance: "1", attributes: { weapon, skin }, ...over });
+    ({ gameId: "game-us", itemType: "cosmetic", balance: "1", attributes: { weapon, skin }, ...over });
 
   test("finds our skins and ignores everything else", async () => {
     answer = { status: 200, body: { nfts: [
-      nft("rifle", "ice"), nft(" Rifle ", "LAVA"), nft("rifle", "ice"), nft("all", "gold"),
+      nft("rifle", "ice"), nft(" Rifle ", "LAVA", { itemType: "weapon" }), nft("rifle", "ice"), nft("all", "gold"),
       nft("pistol", "lava", { gameId: "game-them" }), nft("pistol", "lava", { balance: "0" }), nft("pistol", "lava", { itemType: "badge" }),
       nft("pistol", "pink"), nft("grenade", "lava"), nft("constructor", "lava"), nft(3, "lava"), { gameId: "game-us" }, null,
     ] } };
@@ -62,7 +62,7 @@ describe("reading a wallet", () => {
     expect(owned[Arm.RIFLE]).toEqual(["lava", "gold", "ice"]);
     expect(owned[Arm.PISTOL]).toEqual(["gold"]);
     expect(Object.keys(owned)).toHaveLength(9);
-    expect(asked).toEqual([`/v1/wallets/${WALLET}/nfts?gameId=game-us&itemType=weapon`]);
+    expect(asked).toEqual([`/v1/wallets/${WALLET}/nfts?gameId=game-us`]);
   });
 
   test("asks again after a while, and right away after a failure", async () => {
@@ -91,7 +91,7 @@ describe("reading a wallet", () => {
     answer = { status: 500, body: {} };
     expect(await shop.offers(59_000)).toEqual(wanted);
     await expect(shop.offers(61_000)).rejects.toThrow("500");
-    expect(asked[0]).toBe("/v1/nfts?gameId=game-us&saleOnly=true&itemType=weapon");
+    expect(asked[0]).toBe("/v1/nfts?gameId=game-us&saleOnly=true");
     expect((await new SkinShop(url, null).offers()).offers).toEqual([]);
   });
 

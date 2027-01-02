@@ -33,7 +33,7 @@ export class WalletSkins {
   }
 
   private async ask(wallet: string, gameId: string): Promise<OwnedSkins> {
-    const query = new URLSearchParams({ gameId, itemType: "weapon" });
+    const query = new URLSearchParams({ gameId });
     const nfts = await askNfts(`${this.apiUrl}/wallets/${encodeURIComponent(wallet)}/nfts?${query}`);
     return skinsIn(nfts, gameId);
   }

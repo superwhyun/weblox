@@ -100,9 +100,11 @@ CGC는 테스트넷 코인으로 환금성이 없으며, 언제든 공지 없이
 | 항목 | 값 |
 | --- | --- |
 | 게임 | WEBLOX (`METANOMIC_GAME_ID`와 같은 게임). 다른 게임의 NFT는 인정하지 않는다 |
-| 종류(`itemType`) | `weapon` |
+| 종류(`itemType`) | `cosmetic`(코스메틱). `weapon`(무기)도 인정한다 |
 | 속성 `skin` | `lava`(용암), `gold`(황금), `ice`(얼음) 중 하나 |
 | 속성 `weapon` | `rifle`, `shotgun`, `sniper`, `launcher`, `pistol`, `smg`, `knife`, `hammer`, `katana` 중 하나, 또는 모든 무기에 쓰는 `all` |
+
+이미지는 `public/nft`에 있고 `https://weblox.metaverse-standards.kr/nft/ice.png`처럼 열린다. 등록된 NFT가 이 주소를 쓰므로 지우거나 이름을 바꾸지 않는다.
 
 도구에는 스킨이 없다. 색이 바뀌면 수류탄과 연막탄을 구별하기 어렵기 때문이다.
 

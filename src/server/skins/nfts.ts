@@ -1,6 +1,8 @@
 import { EVERY_WEAPON, isSkin, SKINNABLE, type SkinKey } from "../../shared/skins.ts";
 
 const TIMEOUT_MS = 5_000;
+/** A skin is a cosmetic. "weapon" counts too, because an approved NFT can never change its type. */
+const ITEM_TYPES = new Set(["cosmetic", "weapon"]);
 const word = (value: unknown): string => (typeof value === "string" ? value.trim().toLowerCase() : "");
 
 export async function askNfts(url: string): Promise<any[]> {
@@ -18,7 +20,7 @@ export async function askNfts(url: string): Promise<any[]> {
 export function readSkinNft(nft: any, gameId: string): { skin: SkinKey; arm: number | null } | undefined {
   const skin = word(nft?.attributes?.skin);
   const weapon = word(nft?.attributes?.weapon);
-  if (nft?.gameId !== gameId || nft.itemType !== "weapon" || !isSkin(skin)) { return undefined; }
+  if (nft?.gameId !== gameId || !ITEM_TYPES.has(nft.itemType) || !isSkin(skin)) { return undefined; }
   if (weapon === EVERY_WEAPON) { return { skin, arm: null }; }
   return Object.hasOwn(SKINNABLE, weapon) ? { skin, arm: SKINNABLE[weapon]! } : undefined;
 }
